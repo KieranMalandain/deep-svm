@@ -1,8 +1,8 @@
 # Independent reference convergence
 
-**Date** 18 December 2026  
-**Scope** P02 discovery, [acceptance contract](../campaigns/2026-12-phase0/01_TARGET_STATE.md), based on P01 merge 57bda77  
-**Status** Confirmation pending when this protocol was frozen
+- **Date** 18 December 2026
+- **Scope** P02 discovery, [acceptance contract](../campaigns/2026-12-phase0/01_TARGET_STATE.md), based on P01 merge 57bda77
+- **Status** Confirmation pending when this protocol was frozen
 
 ## Protocol frozen before confirmation
 

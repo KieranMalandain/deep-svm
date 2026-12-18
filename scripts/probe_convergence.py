@@ -1,14 +1,4 @@
-# /// script
-# requires-python = ">=3.11,<3.12"
-# dependencies = [
-#   "numpy==2.4.3",
-#   "pydantic==2.14.4",
-#   "pyyaml==6.0.5",
-#   "quantlib==1.44.1",
-#   "scipy==1.17.1",
-# ]
-# ///
-"""P02 discovery. Run directly with uv run scripts/probe_convergence.py.
+"""P02 discovery. Run with uv run --locked python scripts/probe_convergence.py.
 
 Read P01's saved inputs and results without importing its script. Keep the price
 comparison, physical spot bumps and independent PDE evidence distinct.
@@ -30,15 +20,13 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any, NamedTuple
 
-# These imports are installed by uv's inline script environment. The normal
-# project gate does not install or exercise the standalone discovery solver.
-import numpy as np  # pyrefly: ignore [missing-import]
-import QuantLib as ql  # pyrefly: ignore [missing-import]
+import numpy as np
+import QuantLib as ql
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from scipy import sparse  # pyrefly: ignore [missing-import]
-from scipy.interpolate import RectBivariateSpline  # pyrefly: ignore [missing-import]
-from scipy.sparse.linalg import splu  # pyrefly: ignore [missing-import]
+from scipy import sparse
+from scipy.interpolate import RectBivariateSpline
+from scipy.sparse.linalg import splu
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "config/convergence.yaml"
@@ -266,8 +254,8 @@ def quantlib_pricer(p: Point, order: int, put: bool = False) -> Callable[[float]
 
 def derivatives(size: int, step: float, variance: bool = False) -> tuple[Any, Any]:
     """One-sided variance derivatives keep the degenerate equation at zero in the system."""
-    first = sparse.diags((-0.5, 0.5), (-1, 1), shape=(size, size), format="lil")
-    second = sparse.diags((1.0, -2.0, 1.0), (-1, 0, 1), shape=(size, size), format="lil")
+    first = sparse.diags((-0.5, 0.5), (-1, 1), shape=(size, size)).tolil()
+    second = sparse.diags((1.0, -2.0, 1.0), (-1, 0, 1), shape=(size, size)).tolil()
     for j in (0, size - 1):
         first[j, :] = 0
         second[j, :] = 0
@@ -845,6 +833,7 @@ def run(stage: str, cfg: Config) -> dict[str, Any]:
     fingerprint = {
         "script_sha256": file_hash(Path(__file__)),
         "settings_sha256": settings_hash,
+        "lock_sha256": file_hash(ROOT / "uv.lock"),
         "binary_precision": "IEEE 754 binary64",
     }
     engines = {
