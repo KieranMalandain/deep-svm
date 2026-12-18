@@ -1,0 +1,50 @@
+# Phase 0 proposal from plan §4 and A4, A7–A8. Numerical settings come from P02.
+vectors: 256
+states_per_vector: 16
+pilot_vectors: 8
+validation_branch_seed: 4817
+validation_state_seed: 4819
+sealed_branch_seed: 4931
+sealed_state_seed: 4933
+figure4_branch_seed: 4993
+# Draw fixed power-of-two prefixes. Archive original offsets for accepted branches.
+branch_prefix_power: 11
+strike_offsets: [0.01, 0.001, 0.0001, 0.00001, 0.000001, 0.0000001]
+fallback: [1.0, 0.04, 0.25] # K, nu, tau; assumed, including for the ten slides
+scale_strike: 7.0
+slides:
+  1: [1.5, 0.04, 0.5, -0.70, 0.03]
+  2: [1.5, 0.04, 0.9, -0.70, 0.03]
+  3: [1.5, 0.04, 0.2, -0.70, 0.03]
+  4: [0.5, 0.16, 0.5, -0.70, 0.03]
+  5: [3.0, 0.02, 0.5, -0.70, 0.03]
+  6: [1.5, 0.04, 0.5, -0.95, 0.03]
+  7: [1.5, 0.04, 0.5, -0.20, 0.03]
+  8: [1.5, 0.04, 0.5, -0.70, 0.005]
+  9: [1.5, 0.04, 0.5, -0.70, 0.08]
+  10: [3.0, 0.18, 0.9, -0.90, 0.05]
+figure3:
+  1: [0.72, 0.10, 0.50, -0.60, 0.06]
+  2: [1.16, 0.20, 0.73, -0.68, 0.06]
+  3: [1.27, 0.17, 0.59, -0.20, 0.01]
+figure4_times: [0.10, 0.35, 0.50]
+figure4_branches:
+  - [1.38, 0.18, 0.83, -0.27, 0.10]
+  - [0.14, 0.17, 0.38, -0.71, 0.07]
+  - [1.04, 0.10, 0.41, -0.86, 0.04]
+figure4_printed_mse: [7.565e-11, 1.805e-10, 3.003e-10, 1.4e-8, 4.4e-9, 1.1e-11]
+# Input-only selection. Within each window choose the first (vector, state),
+# then evaluate every listed headline grid node. No output-dependent filtering.
+reference_windows:
+  ordinary:
+    nu: [0.05, 0.14]
+    tau: [0.20, 0.65]
+    x: [-0.20, 0.0, 0.20]
+  short:
+    nu: [0.01, 0.04]
+    tau: [0.015, 0.05]
+    x: [0.04]
+  high-variance:
+    nu: [0.30, 0.35]
+    tau: [0.40, 0.80]
+    x: [-0.04]

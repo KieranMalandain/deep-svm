@@ -2,9 +2,10 @@
 
 ## Next action
 
-Review P02's ordinary convergence and unresolved stress results before
-dispatching P03. Carry the independent checks forward when freezing reference
-values on new queries.
+Review P03's frozen evaluation manifests, diagnostic grids, and validation replay
+evidence (`phase0/P03-evaluation`) and merge into `epic/phase0`. Once Phase 0
+discovery findings and the proposed schema are reviewed, proceed to Phase 1
+(plan Gate A: physical derivative tests and a restartable training smoke run).
 
 | Item | State | Evidence |
 | --- | --- | --- |
@@ -12,8 +13,9 @@ values on new queries.
 | Scaffold | 31 tests passed in a clean local clone of d63a1ed. Runtime-only imports and demo verified. | [Setup](SETUP.md) |
 | Local environment | Intermittent hidden editable path file on macOS | See below |
 | Reference pricing and metrics | Four ordinary P02 cases passed all three checks. Short-maturity Greeks and all three Feller-failing outputs remain unresolved. | [Convergence findings](findings/convergence_2026-12-18.md) |
-| Research schema | Nine distinct queries, 25 unresolved values and two undefined derivatives. Review pending. | [Spec §4](SPEC.md#4-canonical-schema) |
-| Training and evaluation | No code, checkpoints or recovered predictions | [Plan](deepsvm-research-plan.md) |
+| Frozen evaluation suites | Validation and sealed test arrays (`256×16×101` headline, `256×16×109` dense-strike) plus 20 diagnostic arrays frozen and deterministically verified with zero overlap. Five validation points measured via P02 and replayed byte-identically; sealed outcomes remain closed. | [Evaluation findings](findings/evaluation_2026-12-18.md) |
+| Research schema | Nine distinct P01 queries, 25 unresolved values and two undefined derivatives. Review pending. | [Spec §4](SPEC.md#4-canonical-schema) |
+| Training and evaluation | No model code, checkpoints or recovered predictions | [Plan](deepsvm-research-plan.md) |
 | CI | Check the current pull request before merge | [Workflow](../.github/workflows/ci.yml) |
 
 ## Local import failure
@@ -27,8 +29,12 @@ A clean clone worked. [Setup](SETUP.md) gives an isolated uv fallback.
 ## Open
 
 - Remeasure u, Delta and KΓ on new queries, including independent PDE spatial
-  refinements for the unresolved P02 stress quantities.
-- Freeze validation and test draws before any network selection.
+  refinements for unresolved short-maturity and Feller-failing stress quantities
+  (including validation point `validation-headline-v008-s01-x051`).
+- Decide the reference labeling strategy at scale for the 413,696 validation
+  points (full P02 three-engine sweeps take ~4.4 s/point).
+- Keep sealed test inputs (`data/p03_frozen/sealed_inputs/`) closed to model
+  selection until Phase D.
 - Keep Figure 3 state guesses, batching and network width labelled as assumptions.
   See [questions](campaigns/2026-12-phase0/QUESTIONS.md).
 - Obtain review of the real schema and discovery findings before production code.
