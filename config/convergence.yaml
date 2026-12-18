@@ -1,0 +1,35 @@
+# P02 discovery. A separate manifest preserves byte-identical P01 replay.
+cutoffs: [512, 1024, 2048]
+nodes: [8192, 16384, 32768]
+orders: [96, 144, 192]
+bumps: [0.001, 0.0005, 0.00025]
+# Forward refinements hold the other two axes at their finest declared level.
+space: [[0.05, 0.02], [0.025, 0.01], [0.0125, 0.005]]
+time: [32, 64, 128]
+domain: [[0.8, 0.4], [1.6, 0.8], [3.2, 1.6]]
+limits: [0.001, 0.0001, 0.00001, 0.0]
+scale: 7.0
+tolerances:
+  price: 1.0e-8
+  controls: 1.0e-8
+  deterministic: 1.0e-10
+  # Provisional smallest effects worth resolving, in u, Delta and KΓ.
+  effect: [0.001, 0.01, 0.1]
+  # The price slot for bumps is reserved; price uses the analytic 1e-8 test.
+  bumps: [1.0e-8, 5.0e-6, 5.0e-4]
+  # A separate, coarser consistency test for the independently stepped PDE.
+  pde: [1.0e-4, 1.0e-3, 2.5e-2]
+
+pilot:
+  - {point_id: pilot-atm, case_id: ordinary, kappa: 1.32, theta: 0.075, sigma: 0.22, rho: -0.45, r: 0.024, x: 0.021, nu: 0.061, tau: 0.31, strike: 47.0}
+  - {point_id: pilot-wing, case_id: ordinary, kappa: 2.48, theta: 0.12, sigma: 0.32, rho: -0.81, r: 0.011, x: -0.185, nu: 0.115, tau: 0.68, strike: 125.0}
+  - {point_id: pilot-short, case_id: stress, kappa: 1.66, theta: 0.05, sigma: 0.39, rho: -0.64, r: 0.037, x: -0.009, nu: 0.022, tau: 0.039, strike: 61.0}
+  - {point_id: pilot-feller, case_id: stress, kappa: 0.77, theta: 0.046, sigma: 0.69, rho: -0.54, r: 0.046, x: -0.073, nu: 0.045, tau: 0.57, strike: 81.0}
+
+confirmation:
+  - {point_id: confirm-atm, case_id: ordinary, kappa: 1.82, theta: 0.058, sigma: 0.21, rho: -0.74, r: 0.039, x: -0.027, nu: 0.049, tau: 0.34, strike: 72.0}
+  - {point_id: confirm-wing, case_id: ordinary, kappa: 2.19, theta: 0.095, sigma: 0.28, rho: -0.38, r: 0.016, x: -0.211, nu: 0.086, tau: 0.62, strike: 95.0}
+  - {point_id: confirm-itm, case_id: ordinary, kappa: 1.44, theta: 0.11, sigma: 0.35, rho: -0.59, r: 0.052, x: 0.231, nu: 0.097, tau: 0.47, strike: 114.0}
+  - {point_id: confirm-high-var, case_id: ordinary, kappa: 2.52, theta: 0.143, sigma: 0.31, rho: -0.28, r: 0.028, x: 0.038, nu: 0.319, tau: 0.73, strike: 53.0}
+  - {point_id: confirm-short, case_id: stress, kappa: 1.48, theta: 0.052, sigma: 0.36, rho: -0.67, r: 0.036, x: 0.012, nu: 0.019, tau: 0.03, strike: 69.0}
+  - {point_id: confirm-feller, case_id: stress, kappa: 0.81, theta: 0.035, sigma: 0.74, rho: -0.57, r: 0.042, x: -0.091, nu: 0.033, tau: 0.53, strike: 83.0}
