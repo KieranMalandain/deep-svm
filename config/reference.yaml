@@ -1,0 +1,36 @@
+# P01 discovery only. Each line gives an explicit physical query, not training data.
+# The ordinary branch and state are proposed controls. "fig3-1" uses rounded
+# labels from the paper with the plan A7 fallback state, not recovered inputs.
+levels:
+  - {cutoff: 64, nodes: 512}
+  - {cutoff: 128, nodes: 1024}
+  - {cutoff: 256, nodes: 2048}
+  - {cutoff: 256, nodes: 4096}
+points:
+  - &ordinary
+    point_id: atm
+    case_id: ordinary
+    kappa: 1.5
+    theta: 0.06
+    sigma: 0.2
+    rho: -0.7
+    r: 0.03
+    x: 0.0
+    nu: 0.04
+    tau: 0.25
+    strike: 1.0
+  - {<<: *ordinary, point_id: otm, x: -0.25}
+  - {<<: *ordinary, point_id: itm, x: 0.25}
+  - {<<: *ordinary, point_id: scaled, x: 0.25, strike: 100.0}
+  - {<<: *ordinary, point_id: expiry-atm, tau: 0.0}
+  - {<<: *ordinary, point_id: expiry-itm, tau: 0.0, x: 0.25}
+  - {<<: *ordinary, point_id: deterministic, case_id: limit, sigma: 0.0}
+  - {<<: *ordinary, point_id: near-limit, case_id: limit, sigma: 0.00001}
+  - <<: *ordinary
+    point_id: feller-fail
+    case_id: fig3-1
+    kappa: 0.72
+    theta: 0.10
+    sigma: 0.50
+    rho: -0.60
+    r: 0.06

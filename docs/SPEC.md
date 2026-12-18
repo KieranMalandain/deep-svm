@@ -1,9 +1,9 @@
 # DeepSVM research specification
 
 **Status · 18 December 2026.** The paper defines the historical v1.0.0 model.
-This document specifies the comparison we want to run. Only the demo in §4
-exists in code. The numerical schema awaits a real solver sample and review
-under [the build guide §2](REPO_BUILD_GUIDE.md).
+The demo in §4 is the only production pipeline. A standalone discovery
+probe has exercised the proposed numerical schema with nine queries.
+The schema awaits review under [the build guide §2](REPO_BUILD_GUIDE.md).
 
 ## 1. Purpose and audience
 
@@ -71,7 +71,7 @@ metric level. This checks plumbing only.
 | provenance | Utf8 | demo | demo |
 | value_rank | Int64 | transform | Descending within day and metric, minimum rank on ties, null stays null |
 
-### Proposed numerical records · [PROBE P-01]
+### Proposed numerical records · P-01 sample
 
 One query per (suite_hash, point_id). A suite manifest hashes the ordered
 input array, generation recipe and split. One result per (suite_hash,
@@ -96,6 +96,49 @@ values and a reason in the run log. An accepted reference requires a finite valu
 and documented floor. Preserve raw estimates for unresolved points. Verify types,
 units, status counts and uniqueness against actual output before adoption.
 No change to the demo contract is authorized by this proposal.
+
+#### Observed fixture at dd8923d
+
+[P01](findings/reference_2026-12-18.md) generated
+[reference.json](../tests/fixtures/reference.json) from
+[nine explicit cases](../config/reference.yaml). Its top-level objects are
+`suite` (ordered queries, units, split and recipe), `engine` (method, levels,
+script and lock digests) and `rows` (one result per query). Each row has
+all 28 columns above plus `reason` (Utf8) and `refinements` (ordered list of
+objects with Float64 u, delta and k_gamma). Seven fourier rows each have
+three earlier estimates. Two payoff rows have empty lists. Final values
+are in the named columns. No aggregate reduction is applied.
+
+Both key counts are nine. Seven rows are in the paper box, eight pass
+strict Feller and six satisfy both. Seven are positive-time and two at
+expiry. All nine u values and eight values of each Greek are unresolved.
+Both derivatives at the expiry strike are undefined and null. No failures,
+no accepted values, 27 null floors. JSON null carries no type information,
+so the proposed floor types remain unverified. The fixture has no failed-row
+example, independent solver, absolute error bounds, raw physical V or Gamma,
+model metadata, training data or sealed evaluation outcomes. Under numerical
+failure this small probe aborts before publishing a replacement fixture.
+The full comparison still needs the failed-row retention policy above.
+
+Recheck the counts from the repository root with
+
+```bash
+uv run --locked python - <<'PY'
+from collections import Counter
+from pathlib import Path
+import json
+rows = json.loads(Path("tests/fixtures/reference.json").read_text())["rows"]
+assert len(rows) == 9 and all(len(r) == 30 for r in rows)
+assert len({(r["suite_hash"], r["point_id"]) for r in rows}) == 9
+assert len({(r["suite_hash"], r["point_id"], r["engine_hash"]) for r in rows}) == 9
+assert sum(r["in_box"] and r["passes_feller"] for r in rows) == 6
+for name in ("u", "delta", "k_gamma"):
+    counts = Counter(r[name + "_status"] for r in rows)
+    assert counts == ({"unresolved": 9} if name == "u" else {"unresolved": 8, "undefined": 1})
+    assert all(r[name + "_floor"] is None for r in rows)
+    print(name, dict(counts))
+PY
+```
 
 ## 5. Transforms and metrics
 
@@ -135,12 +178,12 @@ to selection and record the single final evaluation.
 
 ```text
 run.py
-config/{domain,settings}.yaml
+config/{domain,settings,reference}.yaml
 src/deep_svm/
   __init__.py  py.typed  config.py  schema.py  transforms.py  pipeline.py
   sources/{__init__,base,demo}.py
   storage/{__init__,backend,writer}.py
-scripts/{README.md,check.py}
+scripts/{README.md,check.py,probe_reference.py}
 tests/{fixtures/,conftest.py,test_*.py}
 docs/{campaigns/,findings/,original-paper/ (local only),*.md}
 data/
@@ -148,7 +191,8 @@ data/
 
 [CLI](CLI.md) owns the flag table, window validity matrix and examples.
 [Architecture](ARCHITECTURE.md) describes how YAML and flags become one
-validated Config. No research command is implemented.
+validated Config. The [discovery probe](../scripts/probe_reference.py)
+runs separately with `uv run --locked python scripts/probe_reference.py --replay`.
 
 ## 8. Delivery and non-goals
 
@@ -174,7 +218,7 @@ differences. Numerical checks and stopping conditions live in the
 
 | Probe | Evidence needed before proceeding |
 | --- | --- |
-| P-01 | Capture real solver output, reconcile keys and statuses, review schema before feature code. |
+| P-01 | Sample and key checks recorded above. Review the schema before feature code. |
 | P-02 | Measure price and Greek convergence separately and resolve independent engine disagreements. |
 | P-03 | Demonstrate deterministic split hashes, disjoint draws and feasible generation cost before sealing. |
 
