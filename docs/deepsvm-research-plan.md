@@ -2,7 +2,7 @@
 
 **From the original Heston experiments to a validated v1.1 baseline and a smoother v2**
 
-**Decision.** Build one shared pricing and evaluation pipeline. Run a limited reconstruction of the paper alongside a corrected baseline, then move to v2 as soon as the baseline is trustworthy. Preserve the presentation as a separate experiment. Matching its loss curve is optional.
+**Decision.** Build one shared pricing and evaluation pipeline. Run a limited reconstruction of the paper alongside a corrected baseline, then move to v2 as soon as the baseline is trustworthy. The final paper defines v1.0.0. The presentation is secondary evidence. Its scenarios are useful stress tests and reproducing its training run is optional.
 
 **Status.** This is a prospective research protocol. The source PDFs survive. The original weights, code, random draws and run logs are unavailable. No new training results are claimed.
 
@@ -155,7 +155,7 @@ Use one repository with separate configs for report, presentation, v1.1 and each
 
 **Source register**
 
-- Chakhoyan, Kalici and Malandain, *DeepSVM: Learning Stochastic Volatility Models with Physics-Informed Deep Operator Networks*, final report, S_DS_6890___Final_Report-3.pdf, seven pages. SHA-256 `1ac84029cce82fe76c84bd999692be9bc291cd2508baffd35beaf4d5dd2e62c2`.
+- Chakhoyan, Kalici and Malandain, *DeepSVM: Learning Stochastic Volatility Models with Physics-Informed Deep Operator Networks*, final report, S_DS_6890___Final_Report-3.pdf, eight pages. SHA-256 `1ac84029cce82fe76c84bd999692be9bc291cd2508baffd35beaf4d5dd2e62c2`.
 - Kalici, Malandain and Chakhoyan, presentation of the same title, S&DS Final Presentation-3.pdf, 15 slides. SHA-256 `20b1fb33e566c8fc483927b9797f4437e205135dd17556177c0dee526e8c9032`.
 
 ---
