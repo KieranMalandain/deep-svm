@@ -1,37 +1,34 @@
-# PROJECT_STATE
-
-> The handover document. Whoever picks this up next — human or agent — reads
-> this first. Keep it current; a stale state document is worse than none,
-> because it is trusted.
-
-**Last updated:** <YYYY-MM-DD> by <name / model>
+# Project state · 18 December 2026
 
 ## Next action
 
-<One sentence. The single most useful thing to do next. Not a list.>
+After the documentation lands on `epic/phase0`, dispatch
+[P01](campaigns/2026-12-phase0/tasks/P01.md) to capture the first numerical
+sample and check the proposed schema against it.
 
-## Status at a glance
-
-| Item | State | Reference |
+| Item | State | Evidence |
 | --- | --- | --- |
-| Scaffold | GREEN | generated from kml-repo-template (see .copier-answers.yml) |
-| Canonical schema | OPEN | `docs/SPEC.md` §4 not yet filled in |
-| Sources | OPEN | only the synthetic `demo` source exists |
-| Storage | GREEN | local parquet, idempotent |
-| Tests | GREEN | `uv run python scripts/check.py` |
-| CI | GREEN | `.github/workflows/ci.yml` |
+| Historical v1.0.0 | Final paper governs. Slides secondary. | [Record audit](findings/record_2026-12-18.md) |
+| Scaffold | 31 tests passed in a clean local clone of d63a1ed. Runtime-only imports and demo verified. | [Setup](SETUP.md) |
+| Local environment | Intermittent hidden editable path file on macOS | See below |
+| Reference pricing and metrics | Planned, no accepted labels | [Phase 0](campaigns/2026-12-phase0/README.md) |
+| Research schema | Proposed, no real numerical fixture yet | [Spec §4](SPEC.md#4-canonical-schema) |
+| Training and evaluation | No code, checkpoints or recovered predictions | [Plan](deepsvm-research-plan.md) |
+| CI | Check the current pull request before merge | [Workflow](../.github/workflows/ci.yml) |
+
+## Local import failure
+
+Before documentation edits, pytest stopped at tests/conftest.py:22 with
+`ModuleNotFoundError: No module named 'deep_svm'`. The editable path was
+correct but hidden. Python 3.11.15 site.py skips hidden .pth files. Clearing
+the flag restored the import and the flag later returned. Its cause is unknown.
+A clean clone worked. [Setup](SETUP.md) gives an isolated uv fallback.
 
 ## Open
 
-- [ ] Fill in `docs/SPEC.md` §4 (canonical schema) against a real sample.
-- [ ] Replace `sources/demo.py` with the first real source.
-- [ ] Commit a real fixture under `tests/fixtures/` and assert its exact counts.
-
-## Unverified assumptions
-
-<Anything believed but not measured. Label guesses as guesses (§13.8).>
-
-## Superseded
-
-<When this file grows unwieldy, archive it as PROJECT_STATE_<date>.md, start a
-fresh one, and say here what it supersedes (§9.3).>
+- Verify solver output, keys and error floors independently for u, Delta and KΓ.
+- Freeze validation and test draws before any network selection.
+- Keep Figure 3 state guesses, batching and network width labelled as assumptions.
+  See [questions](campaigns/2026-12-phase0/QUESTIONS.md).
+- Obtain review of the real schema and discovery findings before production code.
+  Phase 0 alone does not complete the research plan's Gate A.

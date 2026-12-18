@@ -40,7 +40,7 @@ gh auth status
 ```bash
 git clone https://github.com/KieranMalandain/deep-svm.git
 cd deep-svm
-uv sync
+uv sync --locked
 uv run pre-commit install
 ```
 
@@ -62,7 +62,7 @@ red there, and a green one almost always green.
 Then prove the pipeline runs end to end without any real data:
 
 ```bash
-uv run python run.py build
+uv run python run.py build --date 2026-09-01
 uv run python run.py show
 ```
 
@@ -75,7 +75,7 @@ If VS Code picks the wrong interpreter, choose the one inside `.venv/`.
 ## Maintenance
 
 ```bash
-uv sync                          # match the lockfile after pulling
+uv sync --locked                 # match the lockfile after pulling
 uv add polars                    # add a runtime dependency (read §3.2 first)
 uv add --dev pytest-cov          # add a dev dependency
 uv lock --upgrade-package polars # bump one package, then run the gate
@@ -90,9 +90,6 @@ on why, and is never hand-edited.
 **`uv: command not found` after installing.** You are in the old shell. Open a
 new one.
 
-**`ModuleNotFoundError` for a package that is in `pyproject.toml`.** You ran
-`python` rather than `uv run python`, so you used another interpreter instead
-of the project venv. Everything goes through `uv run`.
 
 **`ruff format --check` fails in CI but passes locally.** Line endings. Confirm
 `.gitattributes` is present and run `git add --renormalize .`.
@@ -108,3 +105,20 @@ restore it rather than passing `--no-verify`.
 **A test is skipped with "needs data".** Correct. Tests marked `needs_data` or
 `live` require a real store or a live external system and are excluded from the
 gate by design.
+
+**If pytest cannot import deep_svm**, run `uv sync --locked --reinstall-package deep-svm`
+and verify with `uv run python -c "import deep_svm; print(deep_svm.__file__)"`.
+On macOS, inspect `ls -lO .venv/lib/python3.11/site-packages/*deep*.pth`.
+Python skips hidden path files. If the editable file points to this checkout's
+src directory and has the hidden flag, clear that flag on that file only with
+`chflags nohidden .venv/lib/python3.11/site-packages/_editable_impl_deep_svm.pth`.
+Rerun the gate. A clean clone should need no such repair.
+
+If the flag returns, use a fresh uv-managed location outside the affected tree
+in the same shell. This leaves the checkout and the existing environment intact.
+
+```bash
+export UV_PROJECT_ENVIRONMENT="$(mktemp -d)/deep-svm"
+uv sync --locked
+uv run python scripts/check.py
+```

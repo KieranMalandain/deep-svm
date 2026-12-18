@@ -1,86 +1,55 @@
-# deep-svm
+# DeepSVM
 
-deep-svm is a physics-informed deep operator network for O(1) option pricing under the Heston stochastic volatility model (SVM)
+Can a physics-informed neural operator price a European call under Heston
+and recover its Delta and Gamma near the strike? The original DeepSVM paper
+showed similar-looking price curves alongside visibly different sensitivities.
+This project rebuilds that experiment from the surviving paper and figures.
 
-<!-- Expand the sentence above into what this repo produces and who consumes it.
-     Write this BEFORE the features (REPO_BUILD_GUIDE §9.2): if the quickstart
-     below is embarrassing to write, the CLI is wrong. -->
+**Phase 0 · Establish the reference.** We need to know how accurately we can
+compute a price and its derivatives before judging a network. The current code
+runs a synthetic data pipeline. No Heston pricer, learned weights, training run
+or speed result has been recovered here.
 
-One sentence on what this produces. One on who reads it. One on what it is not.
+## Research order
 
-```
-<vendor / source>  raw responses     ->  raw landing (kept as received)
-this repo          curated + derived ->  build store (one writer: this repo)
-<downstream>       models / pages    ->  read the published serving snapshot
-```
+| Stage | What we need to learn |
+| --- | --- |
+| [Phase 0](docs/campaigns/2026-12-phase0/README.md) | Where do independent solvers agree on normalized price, Delta and strike-scaled Gamma? Freeze the cases and record where numerical error remains unresolved. |
+| v1.0.0 · R | Reconstruct the **final paper** with documented assumptions. Check the predicted jump in Delta at the strike. |
+| v1.1 · B | Change only the sampling formula. Compare the same seeds on the same validation points. |
+| v2 | Test smoothing before adding derivative losses. Measure price tradeoffs, cost and synthetic calibration separately. |
 
-## Quickstart
+The model names above describe research milestones. Package releases follow
+the [changelog](CHANGELOG.md). The December 2025 slides supply secondary
+stress cases. Their training loss is outside the v1.0.0 acceptance criteria.
+
+## Run the scaffold
+
+With Git and [uv](https://docs.astral.sh/uv/getting-started/installation/),
+from the repository root run
 
 ```bash
-uv sync
+uv sync --locked
 uv run pre-commit install
-uv run python scripts/check.py     # the gate: lint, format, types, tests
-uv run python run.py build         # synthetic end-to-end, needs no real data
+uv run python scripts/check.py
+uv run python run.py build --date 2026-09-01
 uv run python run.py show
 ```
 
-Full setup, including installing `uv` and Python on a new machine, is in [`docs/SETUP.md`](docs/SETUP.md).
+A fresh store has two synthetic rows, AAA and BBB, for that day. Repeating
+the same build leaves two rows. No market data, GPU or local PDFs are needed.
+See [setup](docs/SETUP.md) and the [demo CLI](docs/CLI.md).
 
-## Layout
+## Navigate the project
 
-```text
-run.py                  THIN entry point: flags -> pipeline.run(cfg)
-config/
-  settings.yaml         targets, paths, tunables
-  domain.yaml           one block per entity — adding the 2nd is config only
-src/deep_svm/
-  config.py             flags + YAML -> ONE validated Config
-  schema.py             CANONICAL / DERIVED / PUBLISHED. Single source of truth.
-  sources/              one adapter per input. Parse/rename/type ONLY.
-  transforms.py         pure frame -> frame derivation, in one fixed order
-  storage/              backend factory + idempotent upsert
-  pipeline.py           fetch -> transform -> write
-scripts/                run directly, never imported. check.py is the gate.
-tests/                  synthetic for mechanics, real fixtures for truth
-docs/                   see below
-data/                   gitignored working directory
-```
-
-`src/` is imported and tested, never run. `scripts/` is run, never imported.
-That boundary is what keeps the tested surface small.
-
-## Documents
-
-Operator documents say how to run it and what it produces. Development history
-(`docs/campaigns/`, `docs/findings/`, `docs/archive/`) records how it got here,
-for the people and agents working on it.
-
-| File | Read it when |
-| --- | --- |
-| [`AGENTS.md`](AGENTS.md) | You are an agent, or briefing one. Start here. |
-| [`docs/REPO_BUILD_GUIDE.md`](docs/REPO_BUILD_GUIDE.md) | The standard. Cited by section number throughout the code. |
-| [`docs/SETUP.md`](docs/SETUP.md) | Clone to green tests on a new machine. |
-| [`docs/SPEC.md`](docs/SPEC.md) | The canonical schema and the design decisions behind it. |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How data moves and where the boundaries are. |
-| [`docs/CLI.md`](docs/CLI.md) | Every flag, the validity matrix, worked examples. |
-| [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) | Current status and the next action. |
-| [`docs/campaigns/`](docs/campaigns/) | Large pieces of work, one directory each. |
-| [`docs/findings/`](docs/findings/) | One document per investigation. |
-
-## Working on this
-
-```bash
-git checkout -b <slug>/<TASK_ID>-<short-slug>   # off epic/<slug>
-# ... edit, commit at milestones ...
-uv run python scripts/check.py
-git push -u origin HEAD          # then open a PR; CI must pass to merge
-```
-
-Versioning: bump `version` in `pyproject.toml`, add a `CHANGELOG.md` entry, merge,
-then tag `main` as `v<version>` and push the tag. See `AGENTS.md` → Versions.
-
-Never commit: `.env`, credentials, `*.duckdb`, `*.parquet`, `*.csv`. All are
-gitignored — do not `git add -f` around it.
-
-Generated from `kml-repo-template`. Pull later
-template improvements with `uvx copier update` from a clean working tree.
+- [Project state](docs/PROJECT_STATE.md) gives the next action.
+  [Specification](docs/SPEC.md) defines units, records and scoring.
+- [Archive audit](docs/findings/record_2026-12-18.md) explains what the
+  surviving evidence establishes. [Research plan](docs/deepsvm-research-plan.md)
+  details the experiments and stopping rules.
+- [Architecture](docs/ARCHITECTURE.md) maps the thin entry point in run.py,
+  config/, the importable package in src/deep_svm/, tests/, executable scripts/
+  and local data/. The original archive in docs/original-paper/ stays local.
+- Contributors start with [AGENTS.md](AGENTS.md) and the
+  [build guide](docs/REPO_BUILD_GUIDE.md). Branch from epic/phase0 using
+  phase0/&lt;task-id&gt;-&lt;slug&gt;. Open a PR back to the epic for human review.

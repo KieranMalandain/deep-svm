@@ -1,6 +1,6 @@
-# CLI
+# Synthetic demo CLI
 
-Every flag, the validity matrix, and a worked example per realistic use case
+Only build and show are implemented. Neither computes option prices
 (REPO_BUILD_GUIDE §6).
 
 ```bash
@@ -19,11 +19,11 @@ uv run python run.py build --help
 
 | Flag | Values | Default | Meaning |
 | --- | --- | --- | --- |
-| `--source` | `demo` | `demo` | Which input adapter. |
+| `--source` | `demo` | `demo` | Build only. Synthetic observations. |
 | `--target` | a name from `config/settings.yaml` | `local` | Resolves the backend. **Names only, never paths.** |
-| `--start` | ISO date | see below | Window start, inclusive. |
-| `--end` | ISO date | see below | Window end, inclusive. |
-| `--date` | ISO date | — | Shorthand for `--start X --end X`. |
+| `--start` | ISO date | see below | Build only. Inclusive start. |
+| `--end` | ISO date | see below | Build only. Inclusive end. |
+| `--date` | ISO date | — | Build only. Shorthand for `--start X --end X`. |
 | `--limit` | int | `10` | (`show` only) rows to print. |
 
 ## The window, and why the default is what it is
@@ -34,13 +34,11 @@ uv run python run.py build --help
 | `--date D` | D → D |
 | `--start A --end B` | A → B |
 | `--date` **and** `--start`/`--end` | error: pick one form |
-| `--start` without `--end` | error: state both ends explicitly |
+| only one of `--start` and `--end` | error: state both ends explicitly |
 | `--end` before `--start` | error |
 
-An omitted window means **one session, not all history**. A default that means
-"everything" is one typo away from a full-history pull against a metered vendor
-API — which is exactly how this went wrong once before: it worked, it was just
-slow, and nobody noticed for weeks (§5.3).
+Days are calendar days, including weekends. Invalid config exits with code 2.
+Both commands accept `--target local` and `--help`. Only build accepts a window.
 
 ## Worked examples
 
@@ -58,5 +56,6 @@ uv run python run.py build --start 2026-08-01 --end 2026-08-31
 uv run python run.py show --limit 20
 ```
 
-Re-running any of these is safe. Writes upsert on the natural key, so the same
-command twice leaves the store identical (§7.1).
+The same window and configuration give identical rows on repeat. A different
+window can overwrite overlapping values because the synthetic counter restarts.
+A missing store reads as an empty frame.
