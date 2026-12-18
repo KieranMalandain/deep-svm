@@ -1,7 +1,7 @@
-STATUS: AMBER
-PROCEED: NO
+STATUS: GREEN
+PROCEED: YES
 BLOCKED-ON: NONE
-SUMMARY: All ordinary checks passed; waiting for dispatched branch CI before handoff.
+SUMMARY: All ordinary checks and branch CI passed. Five stress quantities remain unresolved.
 
 # P02 · Independent reference gate
 
@@ -23,7 +23,7 @@ as controls. See the [convergence findings](../../../findings/convergence_2026-1
 - [x] Declare pilot and confirmation IDs, tolerances and stopping criteria before confirmation.
 - [x] Run every check in 01_TARGET_STATE. Record all refinement levels, failed cases, floors and solver versions by quantity.
 - [x] Demonstrate a deliberate unit or sign fault fails. Withhold YES on unresolved ordinary cases.
-- [ ] Update project state and result, paste the passing gate and link CI.
+- [x] Update project state and result, paste the passing gate and link CI.
 
 ## 3. Gate
 
@@ -42,8 +42,10 @@ PASS  pytest          0.7s
 ===============================
 ```
 
-[Branch workflow dispatch](https://github.com/KieranMalandain/deep-svm/actions/workflows/ci.yml?query=branch%3Aphase0%2FP02-reference-checks).
-Per the Phase 0 instruction, this checkpoint uses workflow dispatch on the task branch.
+GitHub Actions passed `check`, `runtime-deps` and `secrets` at `9ec4b03`.
+Phase 0 uses branch workflow dispatch for this checkpoint.
+[Passing run](https://github.com/KieranMalandain/deep-svm/actions/runs/50397406513)
+· [Branch runs](https://github.com/KieranMalandain/deep-svm/actions/workflows/ci.yml?query=branch%3Aphase0%2FP02-reference-checks).
 
 ## 4. Measurements
 
@@ -52,7 +54,8 @@ imported all 11 production modules. P01 replay was byte-identical.
 P02 used `uv run --locked --no-dev python scripts/probe_convergence.py`
 with `--stage pilot` and `--stage confirmation`. Python 3.11.15, NumPy
 2.4.3, QuantLib 1.44.1, SciPy 1.17.1, binary64 on macOS arm64.
-Pilot took 17.06 s and confirmation 25.30 s including controls. The first
+Pilot took 17.06 s and confirmation 25.30 s including controls.
+Both archived experiments replayed byte-identically as canonical JSON. The first
 confirmation at `9ea6b86` took 26.28 s. The locked rerun matched all
 numerical evidence from that run exactly after updating engine fingerprints.
 The original run digests and environments are included in both evidence files.
@@ -90,8 +93,8 @@ has a floor or qualifies as a reference label. Use the schedules as starting
 levels and re-establish per-point discrepancies for new queries. The
 provisional minimum effects of 0.001 in u, 0.01 in Delta and 0.1 in KΓ were
 chosen for discovery under Q-02. Smaller intended effects require smaller
-measured floors. P03 may design and replay splits once the gate clears.
-It needs separate evidence before qualifying numerical labels.
+measured floors. The discovery gate allows P03 to design and replay splits. Qualifying new
+reference labels requires separate evidence.
 
 ## 7. Observations
 
@@ -113,6 +116,7 @@ budgets and measured floors are recorded above.
 9ea6b86  P02: freeze independent error budgets before confirmation
 482c465  P02: lock the solver dependencies used at runtime
 ddce6ba  P02: bind numerical evidence to the project lock
+9ec4b03  P02: retain the converged and unresolved reference outcomes
 ```
 
 ## 10. Files changed
