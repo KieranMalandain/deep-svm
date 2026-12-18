@@ -2,17 +2,16 @@
 
 ## Next action
 
-After the documentation lands on `epic/phase0`, dispatch
-[P01](campaigns/2026-12-phase0/tasks/P01.md) to capture the first numerical
-sample and check the proposed schema against it.
+After P01 review and merge into `epic/phase0`, dispatch P02 to measure
+independent convergence and error floors for each output.
 
 | Item | State | Evidence |
 | --- | --- | --- |
 | Historical v1.0.0 | Final paper governs. Slides secondary. | [Record audit](findings/record_2026-12-18.md) |
 | Scaffold | 31 tests passed in a clean local clone of d63a1ed. Runtime-only imports and demo verified. | [Setup](SETUP.md) |
 | Local environment | Intermittent hidden editable path file on macOS | See below |
-| Reference pricing and metrics | Planned, no accepted labels | [Phase 0](campaigns/2026-12-phase0/README.md) |
-| Research schema | Proposed, no real numerical fixture yet | [Spec §4](SPEC.md#4-canonical-schema) |
+| Reference pricing and metrics | P01 Fourier sample, no accepted labels | [Numerical findings](findings/reference_2026-12-18.md) |
+| Research schema | Nine distinct queries, 25 unresolved values and two undefined derivatives. Review pending. | [Spec §4](SPEC.md#4-canonical-schema) |
 | Training and evaluation | No code, checkpoints or recovered predictions | [Plan](deepsvm-research-plan.md) |
 | CI | Check the current pull request before merge | [Workflow](../.github/workflows/ci.yml) |
 
