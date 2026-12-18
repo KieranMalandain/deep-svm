@@ -471,12 +471,12 @@ def measure_reference(store: Path, cfg: Config) -> None:
     yaml_text = reference_settings(queries)
     with tempfile.TemporaryDirectory(prefix="deep-svm-p03-p02-") as directory:
         scratch = Path(directory)
-        for source in (P02_SCRIPT, P01_FIXTURE, ROOT / "uv.lock"):
+        for source in (P02_SCRIPT, P01_FIXTURE, ROOT / "config/reference.yaml", ROOT / "uv.lock"):
             target = scratch / source.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
         target = scratch / P02_CONFIG.relative_to(ROOT)
-        target.parent.mkdir()
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(yaml_text)
         (reference / "convergence.yaml").write_text(yaml_text)
         print(f"Running P02 on {len(queries)} validation IDs; timeout 120s", flush=True)
