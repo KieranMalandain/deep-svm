@@ -1,0 +1,559 @@
+{
+  "suite": {
+    "split": "discovery",
+    "recipe": "explicit",
+    "units": {
+      "strike,spot": "currency",
+      "tau": "years",
+      "kappa,r": "per year, decimal",
+      "theta,nu": "annualized variance",
+      "sigma": "square root of annualized variance per square root year",
+      "feller_margin": "variance per year",
+      "rho,x,u,delta,k_gamma": "dimensionless"
+    },
+    "points": [
+      {
+        "point_id": "atm",
+        "case_id": "ordinary",
+        "kappa": 1.5,
+        "theta": 0.06,
+        "sigma": 0.2,
+        "rho": -0.7,
+        "r": 0.03,
+        "x": 0.0,
+        "nu": 0.04,
+        "tau": 0.25,
+        "strike": 1.0
+      },
+      {
+        "point_id": "otm",
+        "case_id": "ordinary",
+        "kappa": 1.5,
+        "theta": 0.06,
+        "sigma": 0.2,
+        "rho": -0.7,
+        "r": 0.03,
+        "x": -0.25,
+        "nu": 0.04,
+        "tau": 0.25,
+        "strike": 1.0
+      },
+      {
+        "point_id": "itm",
+        "case_id": "ordinary",
+        "kappa": 1.5,
+        "theta": 0.06,
+        "sigma": 0.2,
+        "rho": -0.7,
+        "r": 0.03,
+        "x": 0.25,
+        "nu": 0.04,
+        "tau": 0.25,
+        "strike": 1.0
+      },
+      {
+        "point_id": "scaled",
+        "case_id": "ordinary",
+        "kappa": 1.5,
+        "theta": 0.06,
+        "sigma": 0.2,
+        "rho": -0.7,
+        "r": 0.03,
+        "x": 0.25,
+        "nu": 0.04,
+        "tau": 0.25,
+        "strike": 100.0
+      },
+      {
+        "point_id": "expiry-atm",
+        "case_id": "ordinary",
+        "kappa": 1.5,
+        "theta": 0.06,
+        "sigma": 0.2,
+        "rho": -0.7,
+        "r": 0.03,
+        "x": 0.0,
+        "nu": 0.04,
+        "tau": 0.0,
+        "strike": 1.0
+      },
+      {
+        "point_id": "expiry-itm",
+        "case_id": "ordinary",
+        "kappa": 1.5,
+        "theta": 0.06,
+        "sigma": 0.2,
+        "rho": -0.7,
+        "r": 0.03,
+        "x": 0.25,
+        "nu": 0.04,
+        "tau": 0.0,
+        "strike": 1.0
+      },
+      {
+        "point_id": "deterministic",
+        "case_id": "limit",
+        "kappa": 1.5,
+        "theta": 0.06,
+        "sigma": 0.0,
+        "rho": -0.7,
+        "r": 0.03,
+        "x": 0.0,
+        "nu": 0.04,
+        "tau": 0.25,
+        "strike": 1.0
+      },
+      {
+        "point_id": "near-limit",
+        "case_id": "limit",
+        "kappa": 1.5,
+        "theta": 0.06,
+        "sigma": 1e-05,
+        "rho": -0.7,
+        "r": 0.03,
+        "x": 0.0,
+        "nu": 0.04,
+        "tau": 0.25,
+        "strike": 1.0
+      },
+      {
+        "point_id": "feller-fail",
+        "case_id": "fig3-1",
+        "kappa": 0.72,
+        "theta": 0.1,
+        "sigma": 0.5,
+        "rho": -0.6,
+        "r": 0.06,
+        "x": 0.0,
+        "nu": 0.04,
+        "tau": 0.25,
+        "strike": 1.0
+      }
+    ]
+  },
+  "engine": {
+    "method": "Heston half-shift midpoint, q=0, binary64",
+    "levels": [
+      {
+        "cutoff": 64,
+        "nodes": 512
+      },
+      {
+        "cutoff": 128,
+        "nodes": 1024
+      },
+      {
+        "cutoff": 256,
+        "nodes": 2048
+      },
+      {
+        "cutoff": 256,
+        "nodes": 4096
+      }
+    ],
+    "script_sha256": "7a9d3987787608a9ba5cbe878b1c1dcaa82cc8bc43b9d7423977ec025adf1573",
+    "lock_sha256": "6074bb2847eddef99d3581deaa4d165fd92934f0e604c71fda5ba97ae1862668"
+  },
+  "rows": [
+    {
+      "point_id": "atm",
+      "case_id": "ordinary",
+      "kappa": 1.5,
+      "theta": 0.06,
+      "sigma": 0.2,
+      "rho": -0.7,
+      "r": 0.03,
+      "x": 0.0,
+      "nu": 0.04,
+      "tau": 0.25,
+      "strike": 1.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "fourier",
+      "spot": 1.0,
+      "feller_margin": 0.13999999999999999,
+      "in_box": true,
+      "passes_feller": true,
+      "refinements": [
+        {
+          "u": 0.04497293744077002,
+          "delta": 0.5784701225465025,
+          "k_gamma": 3.7721814897702437
+        },
+        {
+          "u": 0.04497294031259269,
+          "delta": 0.5784701726323236,
+          "k_gamma": 3.772168701477169
+        },
+        {
+          "u": 0.04497294031259236,
+          "delta": 0.5784701726322375,
+          "k_gamma": 3.7721687014825998
+        }
+      ],
+      "reason": "independent checks pending",
+      "u": 0.044972940288360186,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": 0.578470172620076,
+      "delta_status": "unresolved",
+      "delta_floor": null,
+      "k_gamma": 3.7721687014825998,
+      "k_gamma_status": "unresolved",
+      "k_gamma_floor": null
+    },
+    {
+      "point_id": "otm",
+      "case_id": "ordinary",
+      "kappa": 1.5,
+      "theta": 0.06,
+      "sigma": 0.2,
+      "rho": -0.7,
+      "r": 0.03,
+      "x": -0.25,
+      "nu": 0.04,
+      "tau": 0.25,
+      "strike": 1.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "fourier",
+      "spot": 0.7788007830714049,
+      "feller_margin": 0.13999999999999999,
+      "in_box": true,
+      "passes_feller": true,
+      "refinements": [
+        {
+          "u": 5.497892951811245e-05,
+          "delta": 0.0032570957881582485,
+          "k_gamma": 0.17206603315535732
+        },
+        {
+          "u": 5.497833191547841e-05,
+          "delta": 0.0032567857911069975,
+          "k_gamma": 0.17207032106126105
+        },
+        {
+          "u": 5.4978331916366585e-05,
+          "delta": 0.003256785791028949,
+          "k_gamma": 0.17207032103895384
+        }
+      ],
+      "reason": "independent checks pending",
+      "u": 5.497831037426515e-05,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": 0.003256785778867455,
+      "delta_status": "unresolved",
+      "delta_floor": null,
+      "k_gamma": 0.1720703210389538,
+      "k_gamma_status": "unresolved",
+      "k_gamma_floor": null
+    },
+    {
+      "point_id": "itm",
+      "case_id": "ordinary",
+      "kappa": 1.5,
+      "theta": 0.06,
+      "sigma": 0.2,
+      "rho": -0.7,
+      "r": 0.03,
+      "x": 0.25,
+      "nu": 0.04,
+      "tau": 0.25,
+      "strike": 1.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "fourier",
+      "spot": 1.2840254166877414,
+      "feller_margin": 0.13999999999999999,
+      "in_box": true,
+      "passes_feller": true,
+      "refinements": [
+        {
+          "u": 0.2922972376481602,
+          "delta": 0.9881746896218899,
+          "k_gamma": 0.172245827554505
+        },
+        {
+          "u": 0.2922972356617851,
+          "delta": 0.9881747292054323,
+          "k_gamma": 0.17225079243923416
+        },
+        {
+          "u": 0.29229723566178467,
+          "delta": 0.9881747292054214,
+          "k_gamma": 0.17225079244423647
+        }
+      ],
+      "reason": "independent checks pending",
+      "u": 0.29229723563409815,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": 0.9881747291932599,
+      "delta_status": "unresolved",
+      "delta_floor": null,
+      "k_gamma": 0.17225079244423647,
+      "k_gamma_status": "unresolved",
+      "k_gamma_floor": null
+    },
+    {
+      "point_id": "scaled",
+      "case_id": "ordinary",
+      "kappa": 1.5,
+      "theta": 0.06,
+      "sigma": 0.2,
+      "rho": -0.7,
+      "r": 0.03,
+      "x": 0.25,
+      "nu": 0.04,
+      "tau": 0.25,
+      "strike": 100.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "fourier",
+      "spot": 128.40254166877415,
+      "feller_margin": 0.13999999999999999,
+      "in_box": true,
+      "passes_feller": true,
+      "refinements": [
+        {
+          "u": 0.2922972376481602,
+          "delta": 0.9881746896218899,
+          "k_gamma": 0.172245827554505
+        },
+        {
+          "u": 0.2922972356617851,
+          "delta": 0.9881747292054323,
+          "k_gamma": 0.17225079243923416
+        },
+        {
+          "u": 0.29229723566178467,
+          "delta": 0.9881747292054214,
+          "k_gamma": 0.17225079244423647
+        }
+      ],
+      "reason": "independent checks pending",
+      "u": 0.29229723563409815,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": 0.9881747291932599,
+      "delta_status": "unresolved",
+      "delta_floor": null,
+      "k_gamma": 0.17225079244423647,
+      "k_gamma_status": "unresolved",
+      "k_gamma_floor": null
+    },
+    {
+      "point_id": "expiry-atm",
+      "case_id": "ordinary",
+      "kappa": 1.5,
+      "theta": 0.06,
+      "sigma": 0.2,
+      "rho": -0.7,
+      "r": 0.03,
+      "x": 0.0,
+      "nu": 0.04,
+      "tau": 0.0,
+      "strike": 1.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "payoff",
+      "spot": 1.0,
+      "feller_margin": 0.13999999999999999,
+      "in_box": true,
+      "passes_feller": true,
+      "refinements": [],
+      "reason": "expiry strike derivatives undefined, price checks pending",
+      "u": 0.0,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": null,
+      "delta_status": "undefined",
+      "delta_floor": null,
+      "k_gamma": null,
+      "k_gamma_status": "undefined",
+      "k_gamma_floor": null
+    },
+    {
+      "point_id": "expiry-itm",
+      "case_id": "ordinary",
+      "kappa": 1.5,
+      "theta": 0.06,
+      "sigma": 0.2,
+      "rho": -0.7,
+      "r": 0.03,
+      "x": 0.25,
+      "nu": 0.04,
+      "tau": 0.0,
+      "strike": 1.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "payoff",
+      "spot": 1.2840254166877414,
+      "feller_margin": 0.13999999999999999,
+      "in_box": true,
+      "passes_feller": true,
+      "refinements": [],
+      "reason": "independent checks pending",
+      "u": 0.2840254166877415,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": 1.0,
+      "delta_status": "unresolved",
+      "delta_floor": null,
+      "k_gamma": 0.0,
+      "k_gamma_status": "unresolved",
+      "k_gamma_floor": null
+    },
+    {
+      "point_id": "deterministic",
+      "case_id": "limit",
+      "kappa": 1.5,
+      "theta": 0.06,
+      "sigma": 0.0,
+      "rho": -0.7,
+      "r": 0.03,
+      "x": 0.0,
+      "nu": 0.04,
+      "tau": 0.25,
+      "strike": 1.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "fourier",
+      "spot": 1.0,
+      "feller_margin": 0.18,
+      "in_box": false,
+      "passes_feller": true,
+      "refinements": [
+        {
+          "u": 0.04518726854776556,
+          "delta": 0.5493827095000143,
+          "k_gamma": 3.804004221902407
+        },
+        {
+          "u": 0.04518726854774413,
+          "delta": 0.5493827095007533,
+          "k_gamma": 3.804004221994208
+        },
+        {
+          "u": 0.04518726854774413,
+          "delta": 0.5493827095007533,
+          "k_gamma": 3.804004221994208
+        }
+      ],
+      "reason": "independent checks pending",
+      "u": 0.04518726852351196,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": 0.5493827094885917,
+      "delta_status": "unresolved",
+      "delta_floor": null,
+      "k_gamma": 3.804004221994208,
+      "k_gamma_status": "unresolved",
+      "k_gamma_floor": null
+    },
+    {
+      "point_id": "near-limit",
+      "case_id": "limit",
+      "kappa": 1.5,
+      "theta": 0.06,
+      "sigma": 1e-05,
+      "rho": -0.7,
+      "r": 0.03,
+      "x": 0.0,
+      "nu": 0.04,
+      "tau": 0.25,
+      "strike": 1.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "fourier",
+      "spot": 1.0,
+      "feller_margin": 0.17999999989999999,
+      "in_box": false,
+      "passes_feller": true,
+      "refinements": [
+        {
+          "u": 0.04518727155157731,
+          "delta": 0.5493841501104864,
+          "k_gamma": 3.8040019492119224
+        },
+        {
+          "u": 0.045187271551555885,
+          "delta": 0.5493841501112268,
+          "k_gamma": 3.804001949303667
+        },
+        {
+          "u": 0.045187271551555885,
+          "delta": 0.5493841501112268,
+          "k_gamma": 3.804001949303667
+        }
+      ],
+      "reason": "independent checks pending",
+      "u": 0.0451872715273236,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": 0.5493841500990653,
+      "delta_status": "unresolved",
+      "delta_floor": null,
+      "k_gamma": 3.804001949303667,
+      "k_gamma_status": "unresolved",
+      "k_gamma_floor": null
+    },
+    {
+      "point_id": "feller-fail",
+      "case_id": "fig3-1",
+      "kappa": 0.72,
+      "theta": 0.1,
+      "sigma": 0.5,
+      "rho": -0.6,
+      "r": 0.06,
+      "x": 0.0,
+      "nu": 0.04,
+      "tau": 0.25,
+      "strike": 1.0,
+      "split": "discovery",
+      "suite_hash": "4cd0d1cbd74fc6327402e3ddb8fcd5e65d0adc68263d259ee03ff44652b247a4",
+      "engine_hash": "90bc9111f2db2feb166334d489869ee19996f63a663dd5062334b382fb1143e8",
+      "provenance": "fourier",
+      "spot": 1.0,
+      "feller_margin": -0.10600000000000001,
+      "in_box": true,
+      "passes_feller": false,
+      "refinements": [
+        {
+          "u": 0.048637499067823664,
+          "delta": 0.6459421758205772,
+          "k_gamma": 3.6102159675765857
+        },
+        {
+          "u": 0.04863596056596842,
+          "delta": 0.645844572228377,
+          "k_gamma": 3.6185261232662462
+        },
+        {
+          "u": 0.04863596058613151,
+          "delta": 0.6458443655681666,
+          "k_gamma": 3.618527725634414
+        }
+      ],
+      "reason": "independent checks pending",
+      "u": 0.04863596056198938,
+      "u_status": "unresolved",
+      "u_floor": null,
+      "delta": 0.6458443655560051,
+      "delta_status": "unresolved",
+      "delta_floor": null,
+      "k_gamma": 3.618527725634414,
+      "k_gamma_status": "unresolved",
+      "k_gamma_floor": null
+    }
+  ]
+}
