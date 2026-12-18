@@ -1,0 +1,18 @@
+# One block per product / region / client. Adding the SECOND one must be a new
+# block here and nothing else — no schema change, no pipeline change (§1.6).
+#
+# `enabled: false` is how you stage an onboarding: the block can be written,
+# reviewed and merged before the data is ready.
+
+entities:
+  AAA:
+    name: Example entity A
+    enabled: true
+
+  BBB:
+    name: Example entity B
+    enabled: true
+
+  CCC:
+    name: Example entity C — staged, not yet live
+    enabled: false

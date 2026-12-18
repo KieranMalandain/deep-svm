@@ -1,0 +1,18 @@
+# Environments, targets, paths, tunables. NOT domain content — that is domain.yaml.
+#
+# Anything machine-specific goes in `config/settings.local.yaml`, which is
+# gitignored. Never commit a path that only exists on your laptop.
+
+table: observations
+
+# Named targets. `--target <name>` resolves through here. A raw path on the
+# command line is how production gets clobbered, so there is no flag for one.
+targets:
+  local:
+    kind: local
+    root: data
+
+  # Phase 4 (§2.4). Uncomment when the account exists; no pipeline change needed.
+  # prod:
+  #   kind: warehouse
+  #   root: <resolved by the backend, not a filesystem path>

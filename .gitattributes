@@ -1,0 +1,27 @@
+# Normalise line endings on commit. Without this, a repo edited on more than
+# one OS produces diffs that are entirely CRLF noise, and `ruff format
+# --check` can disagree with itself across machines.
+* text=auto eol=lf
+
+*.py    text eol=lf
+*.md    text eol=lf
+*.toml  text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.json  text eol=lf
+*.sh    text eol=lf
+
+# PowerShell needs CRLF.
+*.ps1   text eol=crlf
+
+# Never touched.
+*.xlsx    binary
+*.xls     binary
+*.parquet binary
+*.duckdb  binary
+*.png     binary
+*.jpg     binary
+*.pdf     binary
+
+# uv.lock is generated. Marked so review tools stop asking you to read it.
+uv.lock linguist-generated=true

@@ -1,0 +1,124 @@
+# The gate, on every pull request, on main, and on demand (guide §16).
+#
+# It runs `scripts/check.py` — the same command you run locally — on clean
+# machines. "Clean" is the point: it is the only place the §14 promise
+# "runs from a clean clone" is ever actually tested.
+#
+# It runs on every pull request (the check you merge on), on pushes to main
+# (the merged result), and from the Actions tab (`workflow_dispatch`).
+#
+# Linux only, deliberately. It is the cheapest runner (macOS bills at 10x,
+# Windows at 2x) and what servers and containers run. Each laptop's own OS is
+# covered locally: everyone runs this same check.py, and the pre-commit hooks,
+# before pushing (guide §16.2).
+#
+# CI runs MORE than check.py: the runtime-deps and secrets jobs below
+# cannot run inside check.py (they need a different install, or the whole
+# history). A green check.py locally is necessary, not sufficient.
+#
+# Actions are pinned to a full commit SHA, with the release in a comment. A tag
+# can be moved by whoever controls the action's repo; a SHA cannot. Dependabot
+# understands this format and still opens the bump PRs.
+
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: nothing here writes to the repo, so nothing may.
+permissions:
+  contents: read
+
+# A push on top of a push cancels the older run. Roughly halves minute usage.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # UTF-8 mode everywhere, so output and file reads behave the same as on a
+  # laptop where PYTHONUTF8=1 is set (docs/SETUP.md).
+  PYTHONUTF8: "1"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      # Default groups only (dev). --locked fails rather than silently re-locking.
+      - name: Sync
+        run: uv sync --locked
+
+      - name: Verify
+        run: uv run python scripts/check.py
+
+  # Separate job because it deliberately installs a DIFFERENT dependency set.
+  # This is REPO_BUILD_GUIDE §3.2 as a machine check: it catches a runtime
+  # import that is only reaching the venv through the dev group. That bug breaks
+  # entry points in practice, not in theory.
+  #
+  # It imports EVERY module in the package and runs the CLI's --help. Importing
+  # only the top-level package proves nothing: __init__.py imports no third-party
+  # code, so a missing polars or pydantic would pass.
+  runtime-deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Sync runtime only
+        run: uv sync --locked --no-dev
+
+      - name: Every module and the entry point import without dev dependencies
+        shell: bash
+        run: |
+          pkg=$(basename "$(dirname "$(ls src/*/__init__.py | head -1)")")
+          echo "package: $pkg"
+          uv run --locked --no-dev python - "$pkg" <<'EOF'
+          import importlib
+          import pkgutil
+          import sys
+
+          root = importlib.import_module(sys.argv[1])
+          names = [root.__name__] + [
+              m.name for m in pkgutil.walk_packages(root.__path__, root.__name__ + ".")
+          ]
+          for name in names:
+              importlib.import_module(name)
+          print(f"{len(names)} module(s) imported without dev dependencies")
+          EOF
+          if [ -f run.py ]; then
+            uv run --locked --no-dev python run.py --help > /dev/null
+            echo "run.py --help ok"
+          fi
+
+  # gitleaks also runs as a pre-commit hook, but only on machines where someone
+  # ran `pre-commit install`. This is the copy that cannot be skipped.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Sync
+        run: uv sync --locked
+
+      - name: gitleaks over the whole tree
+        run: uv run pre-commit run gitleaks --all-files

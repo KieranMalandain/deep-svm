@@ -1,0 +1,47 @@
+# Install once per clone:  uv run pre-commit install
+# Run over everything:     uv run pre-commit run --all-files
+#
+# These hooks are a fast subset of `scripts/check.py`. They are NOT a
+# substitute for it: pre-commit sees only staged files, CI sees the whole repo
+# on a clean machine.
+#
+# Every Python tool runs from the project venv (`language: system` + `uv run`),
+# NOT from a pinned remote `rev:`. A remote rev is a second version pin that
+# Dependabot never bumps: this template once shipped ruff v0.6.9 in this file
+# while uv.lock had ruff 0.16.6, and the two formatters disagree. With local
+# hooks, uv.lock is the only pin, so the hook, check.py and CI run one version.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff (lint, autofix)
+        entry: uv run ruff check --fix
+        language: system
+        types_or: [python, pyi]
+
+      - id: ruff-format
+        name: ruff (format)
+        entry: uv run ruff format
+        language: system
+        types_or: [python, pyi]
+
+      - id: nbstripout
+        name: nbstripout (strip notebook outputs)
+        entry: uv run nbstripout
+        language: system
+        files: \.ipynb$
+
+      - id: pyrefly
+        name: pyrefly
+        entry: uv run pyrefly check
+        language: system
+        types: [python]
+        pass_filenames: false
+
+  # gitleaks is a Go binary, not a Python package, so it cannot come from
+  # uv.lock. It keeps a remote rev; CI runs the same hook (the `secrets` job).
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+        exclude: ^uv\.lock$   # lockfile SHA256 hashes read as high-entropy secrets

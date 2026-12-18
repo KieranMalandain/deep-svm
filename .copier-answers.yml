@@ -1,0 +1,8 @@
+# Changes here will be overwritten by Copier. Do NOT edit by hand: run `uvx copier update`.
+_commit: v1.0.0
+_src_path: gh:KieranMalandain/kml-repo-template
+description: deep-svm is a physics-informed deep operator network for O(1) option
+    pricing under the Heston stochastic volatility model (SVM)
+github_owner: KieranMalandain
+package_name: deep_svm
+project_name: deep-svm

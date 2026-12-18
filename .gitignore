@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Secrets — never commit these. See REPO_BUILD_GUIDE §12.3.
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+*.pem
+
+# Data & local stores. data/ is a working directory, not a deliverable.
+data/*
+!data/.gitkeep
+*.duckdb
+*.duckdb.wal
+*.parquet
+*.csv
+
+# Test fixtures ARE committed — real samples are the point (§7.1).
+!tests/fixtures/**
+
+# Machine-local config overrides (§5.1)
+config/*.local.yaml
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Editor
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Tooling caches / build
+.pytest_cache/
+.ruff_cache/
+.pyrefly_cache/
+.hypothesis/
+dist/
+build/
+*.egg-info/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# uv.lock IS committed — it is the reproducibility guarantee (§3.3).

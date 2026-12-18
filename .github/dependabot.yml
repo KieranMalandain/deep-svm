@@ -1,0 +1,22 @@
+# Weekly dependency PRs, grouped so you review one PR rather than nine.
+# Every PR still has to pass CI (.github/workflows/ci.yml), so a bad bump cannot
+# merge itself.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    groups:
+      dev-tooling:
+        patterns: ["ruff", "pyrefly", "pytest*", "pre-commit", "nbstripout"]
+      runtime:
+        patterns: ["*"]
+        exclude-patterns: ["ruff", "pyrefly", "pytest*", "pre-commit", "nbstripout"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"

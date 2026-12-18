@@ -1,0 +1,13 @@
+{
+  "recommendations": [
+    "ms-python.python",
+    "charliermarsh.ruff",
+    "meta.pyrefly",
+    "eamodio.gitlens",
+    "github.vscode-pull-request-github",
+    "tamasfe.even-better-toml"
+  ],
+  "unwantedRecommendations": [
+    "ms-python.mypy-type-checker"
+  ]
+}
