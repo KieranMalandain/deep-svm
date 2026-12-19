@@ -2,24 +2,23 @@
 
 ## Next action
 
-Review and merge `epic/phase0` into `main` to close Phase 0 (`P00`–`P03` all
-`GREEN / PROCEED: YES`). Next campaign is **Phase A** (`epic/phase-a`):
-replace the template `demo` scaffold with the approved Heston numerical schema
-and production reference/evaluation modules (`A01`), generate bulk validation
-reference labels (`A02`), build and verify the PyTorch DeepONet + PDE operator
-(`A03`), and run the restartable Gate A smoke run + Yale Bouchet HPC handoff
-(`A04`).
+Phase 0 (`P00`–`P03`) is merged to `main` (`213e98c`) and `epic/phase-a` is
+open with [Phase A campaign docs](campaigns/2026-12-phase-a/README.md).
+Dispatch **A01** (`phase-a/A01-core-package`) first to retire the template
+`demo` scaffold and establish the production Heston schema, reference/evaluation
+modules, CLI, and tests; then dispatch **A02** and **A03** in parallel, followed
+by **A04** to clear Gate A.
 
 | Item | State | Evidence |
 | --- | --- | --- |
 | Historical v1.0.0 | Final paper governs. Slides secondary. | [Record audit](findings/record_2026-12-18.md) |
-| Scaffold | 31 tests passed in clean local clone and CI. Template `demo` still active; scheduled for replacement in Phase A (`A01`). | [Setup](SETUP.md) |
+| Phase 0 discovery | Complete and merged to `main` (`213e98c`). `Q-01` and `Q-02` answered. | [Phase 0](campaigns/2026-12-phase0/README.md) |
+| Scaffold | 31 tests passed on `main`. Template `demo` still active; scheduled for replacement in `A01`. | [Setup](SETUP.md) |
 | Local environment | Intermittent hidden editable path file on macOS | See below |
-| Reference pricing and metrics | Four ordinary P02 cases passed all three checks. Short-maturity Greeks and all three Feller-failing outputs remain unresolved. Hybrid precision policy locked in Q-02. | [Convergence findings](findings/convergence_2026-12-18.md) |
-| Frozen evaluation suites | Validation and sealed test arrays (`256×16×101` headline, `256×16×109` dense-strike) plus 20 diagnostic arrays frozen and deterministically verified with zero overlap. Five validation points measured via P02 and replayed byte-identically; sealed outcomes remain closed. | [Evaluation findings](findings/evaluation_2026-12-18.md) |
-| Research schema | Nine distinct P01 queries, 25 unresolved values and two undefined derivatives. Ready for adoption in Phase A (`A01`). | [Spec §4](SPEC.md#4-canonical-schema) |
-| Training and compute | No model code yet. Laptop for dev/tests/smoke runs; Yale Bouchet HPC (Lu Group) for GPU training and full results. | [Plan](deepsvm-research-plan.md) |
-| CI | Check the `epic/phase0` → `main` pull request before merge | [Workflow](../.github/workflows/ci.yml) |
+| Reference pricing and metrics | Four ordinary P02 cases passed all three checks. Short-maturity Greeks and Feller-failing outputs remain unresolved. Hybrid precision policy locked in Q-02. | [Convergence findings](findings/convergence_2026-12-18.md) |
+| Frozen evaluation suites | Validation and sealed test arrays (`256×16×101` headline, `256×16×109` dense-strike) plus 20 diagnostic arrays frozen and deterministically verified with zero overlap. Sealed outcomes remain closed. | [Evaluation findings](findings/evaluation_2026-12-18.md) |
+| Phase A (Gate A) | Campaign opened on `epic/phase-a`; tasks `A01`–`A05` defined, none dispatched yet. | [Phase A](campaigns/2026-12-phase-a/README.md) |
+| Training and compute | Laptop (macOS arm64) for dev/tests/smoke runs; Yale Bouchet HPC (Lu Group, Linux GPU) for Phase B+ training and full results. | [Plan](deepsvm-research-plan.md) |
 
 ## Local import failure
 
@@ -31,14 +30,15 @@ A clean clone worked. [Setup](SETUP.md) gives an isolated uv fallback.
 
 ## Open
 
-- Merge `epic/phase0` → `main`, archive `docs/campaigns/2026-12-phase0/`, and
-  cut `epic/phase-a` for Gate A (`A01`–`A04`).
-- Decouple bulk validation reference labeling (413,696 headline points via fast
-  Fourier + QuantLib) from stratified PDE audit checks (`A02`, Q-02).
-- Keep sealed test inputs (`data/p03_frozen/sealed_inputs/`) closed to model
-  selection until Phase D.
-- Optional non-blocking follow-ups (`A05`): (a) digitize Figure 3 dashed curves
-  to infer `(nu, tau, K)` alongside the A7 fallback (Q-01); (b) stretched-grid
-  PDE refinement for short-maturity and Feller-failing stress regimes (Q-02).
-- Keep batching and network width labelled as reconstruction assumptions.
-  See [questions](campaigns/2026-12-phase0/QUESTIONS.md).
+- Dispatch `A01` on `epic/phase-a` to retire `demo` and promote the Heston
+  schema, reference pricer, frozen-split loader, and scorecard into `src/deep_svm/`.
+- Dispatch `A02` (bulk validation reference labeling + stratified PDE audit) and
+  `A03` (PyTorch DeepONet Eq. 10, $\mathcal{N}[u]$, samplers, A1 jump gate) in
+  parallel after `A01` merges.
+- Dispatch `A04` (restartable smoke run + Yale Bouchet HPC Slurm template/runbook)
+  after `A02` and `A03` merge to clear Gate A.
+- Optional non-blocking `A05`: Fig. 3 curve digitization (`Q-01`) and stretched-grid
+  PDE stress refinement (`Q-02`).
+- Keep `sealed_inputs` closed to model selection until Phase D.
+- Archive `docs/campaigns/2026-12-phase0/` once `A01` migrates any referenced
+  manifests so `scripts/probe_evaluation.py` is not broken prematurely.
