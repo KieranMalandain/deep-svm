@@ -30,7 +30,7 @@ measurement scripts used are not committed (scope), so the numbers are reproduce
 assertions, not by a script:
 
 ```bash
-uv run pytest tests/test_pde.py tests/test_sampling.py tests/test_model.py -q   # 53 passed, 3.7 s
+uv run pytest tests/test_pde.py tests/test_sampling.py tests/test_model.py -q   # 61 passed, ~4 s on a quiet machine
 ```
 
 ### A1 unit Δ-jump on random weights
@@ -73,7 +73,7 @@ only test that exercises the σ²ν/2 and ν/2 terms. Also tested and passing: N
 0 for x<0 (plan A1), central finite differences of u_x, u_ν, u_τ, u_xx, u_νν, u_xν on the network at
 |x| ≥ 0.2 within 1e−5·(1+|value|), boundary targets, loss = P(interior) + B + P(ATM) against an
 independent recomputation, and gradient invariance for chunk sizes 1, 7, 13, 40 and 1000 at
-rtol 1e−10.
+rtol 1e−10, in both `backward=True` (per-chunk back-propagation) and `backward=False` (chunked graph, then one backward) modes.
 
 ### R versus B warp (200 000 Feller-passing interior points, seed 1, Sobol stream)
 
@@ -106,7 +106,7 @@ the same for R and B because rejection depends only on the branch columns.
 | --- | --- |
 | Eq. 10's Delta jump depends on weights, training or τ | J(ε)−1 = ∫S′ → 0 linearly in ε on 5 random-weight seeds, 16 rows each, down to ε=1e−7 (table above). Trained weights are untested. |
 | The physical operator has a sign or index error | N[1], N[eˣ], N[xν], N[x²ν²] hold to ≤ 4.4e−16 through the training code path; mixed partials agree to ≤ 1.5e−16 on the network; FD agrees at ≤1e−5 relative. |
-| Gradients depend on batching | Chunk sizes 1…1000 agree with the full batch at rtol 1e−10 (`backward=True` and graph modes both). |
+| Gradients depend on batching | Chunk sizes 1…1000 agree with the full batch at rtol 1e−10 in both `backward=True` and chunked `backward=False` modes (both parametrized in `test_gradients_do_not_depend_on_chunk_size`). |
 | Eq. 14 (R) clusters at the strike as the report's prose says | Measured density at x=0 is 0.1248, half of uniform (0.25) and 5.8× below its edge density 0.7191. The formula, not the prose, is what R implements. |
 | B has coverage gaps near ±2 | Support is the full [−2, 2]; edge-bin mass 0.022 matches the exact 0.02197. |
 | Strict Feller rejection removes about half of draws | Acceptance is 0.5179 here and 0.5179–0.5182 for three Sobol seeds at 2¹⁶ proposals, inside the P03 range 0.5049–0.5246. It is a measured property of the joint (κ,θ,σ) box, not a tunable. |
@@ -114,7 +114,7 @@ the same for R and B because rejection depends only on the branch columns.
 
 ## The fix
 
-Nothing was broken. The additions: `model.py` (Eq. 10, in-graph scaling, float64 default),
+Nothing was broken. Review hardening: input order and bounds are pinned to SPEC §2 literals in a test, the sampler shares the model's `BRANCH_NAMES`, and `derivatives(create_graph=False)` now builds no parameter graph (bit-identical results, tested). The additions: `model.py` (Eq. 10, in-graph scaling, float64 default),
 `pde.py` (operator, targets, loss, Greeks, chunked gradient accumulation), `sampling.py` (Sobol
 joint-Feller draws and warps R, B, uniform, ATM, boundary) and their tests. `torch` is pinned
 exactly (`==2.16.0`) so derivative results and checkpoints replay across laptop and Bouchet.
@@ -126,5 +126,6 @@ exactly (`==2.16.0`) so derivative results and checkpoints replay across laptop 
 - Chunk invariance is tested on CPU float64 only; GPU summation order differs. Measure on Bouchet.
 - `torch==2.16.0` on Linux resolves CUDA 13 wheels (`nvidia-*-cu13`, `cuda-toolkit`); Bouchet's
   driver must support CUDA 13 (≥ 580). Unverified here.
+- torch `Softplus` switches to linear above its default threshold of 20 (derivative step ≈2e−9): negligible, unchanged.
 - At ν→0.01 the reduced operator is stiff; no test here probes the ν boundary (plan A4 says check
   separately).

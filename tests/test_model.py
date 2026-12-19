@@ -8,8 +8,10 @@ import torch
 from deep_svm.model import (
     BRANCH_HIGH,
     BRANCH_LOW,
+    BRANCH_NAMES,
     TRUNK_HIGH,
     TRUNK_LOW,
+    TRUNK_NAMES,
     DeepONet,
     DeepONetConfig,
     payoff,
@@ -124,3 +126,13 @@ def test_out_of_box_inputs_are_not_clipped():
         u_at_edge = model(clipped, trunk)
     assert torch.isfinite(u).all() and (u >= payoff(trunk[:, 0])).all()
     assert not torch.equal(u, u_at_edge)  # kappa = 4 is seen as 4, not clipped to 3
+
+
+def test_input_order_and_bounds_are_pinned_to_spec_section_2():
+    """Literals from SPEC section 2, so reordering the constants cannot pass silently."""
+    assert BRANCH_NAMES == ("kappa", "theta", "sigma", "rho", "r")
+    assert TRUNK_NAMES == ("x", "nu", "tau")
+    assert BRANCH_LOW == (0.5, 0.01, 0.1, -0.95, 0.0)
+    assert BRANCH_HIGH == (3.0, 0.20, 1.0, -0.05, 0.08)
+    assert TRUNK_LOW == (-2.0, 0.01, 0.0)
+    assert TRUNK_HIGH == (2.0, 0.40, 1.0)

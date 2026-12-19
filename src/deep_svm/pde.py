@@ -49,15 +49,17 @@ class Derivatives:
     u_nunu: torch.Tensor
 
 
-def _grad(y: torch.Tensor, wrt: torch.Tensor) -> torch.Tensor:
-    """Gradient of y.sum() wrt ``wrt`` with the graph kept; zeros if y does not depend on it.
+def _grad(y: torch.Tensor, wrt: torch.Tensor, create_graph: bool) -> torch.Tensor:
+    """Gradient of y.sum() wrt ``wrt``; zeros if y does not depend on it.
 
     A constant test function (u = 1) has no graph back to the trunk, which autograd
     reports as an error or None. Its derivatives are exactly zero, so return that.
     """
     if not y.requires_grad:
         return torch.zeros_like(wrt)
-    (g,) = torch.autograd.grad(y.sum(), wrt, create_graph=True, allow_unused=True)
+    (g,) = torch.autograd.grad(
+        y.sum(), wrt, create_graph=create_graph, allow_unused=True, retain_graph=True
+    )
     return torch.zeros_like(wrt) if g is None else g
 
 
@@ -73,13 +75,18 @@ def derivatives(
     with torch.enable_grad():
         t = trunk.detach().requires_grad_(True)
         u = u_fn(branch, t)
-        u_x, u_nu, u_tau = _grad(u, t).unbind(-1)
-        u_xx, u_xnu, _ = _grad(u_x, t).unbind(-1)
-        u_nux, u_nunu, _ = _grad(u_nu, t).unbind(-1)
+        # First derivatives always keep their graph: the second derivatives differentiate
+        # them. Only the LAST backward pass decides whether a parameter graph survives.
+        u_x, u_nu, u_tau = _grad(u, t, True).unbind(-1)
+        u_xx, u_xnu, _ = _grad(u_x, t, create_graph).unbind(-1)
+        u_nux, u_nunu, _ = _grad(u_nu, t, create_graph).unbind(-1)
     d = Derivatives(u, u_x, u_nu, u_tau, u_xx, u_xnu, u_nux, u_nunu)
     if create_graph:
         return d
-    return Derivatives(*(v.detach() for v in (u, u_x, u_nu, u_tau, u_xx, u_xnu, u_nux, u_nunu)))
+    # Second derivatives are already graph-free; drop the graph from u and first derivatives.
+    return Derivatives(
+        u.detach(), u_x.detach(), u_nu.detach(), u_tau.detach(), u_xx, u_xnu, u_nux, u_nunu
+    )
 
 
 def operator_value(d: Derivatives, branch: torch.Tensor, trunk: torch.Tensor) -> torch.Tensor:

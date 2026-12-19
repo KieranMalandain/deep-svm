@@ -189,9 +189,14 @@ def _flat_grad(model: DeepONet) -> torch.Tensor:
     return torch.cat([p.grad.flatten() for p in model.parameters() if p.grad is not None])
 
 
+@pytest.mark.parametrize("backward", (True, False))
 @pytest.mark.parametrize("chunk_size", (1, 7, 13, 40, 1000))
-def test_gradients_do_not_depend_on_chunk_size(chunk_size: int):
-    """Chunked accumulation equals one full-batch calculation (plan A5/A6)."""
+def test_gradients_do_not_depend_on_chunk_size(chunk_size: int, backward: bool):
+    """Chunked accumulation equals one full-batch calculation (plan A5/A6).
+
+    ``backward=True`` back-propagates per chunk; ``backward=False`` builds the chunked graph
+    and the test back-propagates the returned total. Both must match the unchunked pass.
+    """
     model = _model(1, width=32)
     interior, atm, boundary = _sets()
 
@@ -201,13 +206,30 @@ def test_gradients_do_not_depend_on_chunk_size(chunk_size: int):
     g_full = _flat_grad(model)
 
     model.zero_grad()
-    chunked = evaluate_loss(model, interior, atm, boundary, chunk_size=chunk_size, backward=True)
+    chunked = evaluate_loss(
+        model, interior, atm, boundary, chunk_size=chunk_size, backward=backward
+    )
+    if not backward:
+        assert chunked.total.requires_grad
+        chunked.total.backward()
+    else:
+        assert not chunked.total.requires_grad
     g_chunk = _flat_grad(model)
 
-    assert not chunked.total.requires_grad
     assert torch.allclose(chunked.total, full.total, rtol=1e-12, atol=0)
     assert torch.allclose(g_chunk, g_full, rtol=1e-10, atol=1e-13 * g_full.abs().max().item())
     assert g_full.abs().max() > 0
+
+
+def test_create_graph_false_is_bit_identical_and_graph_free():
+    model = _model(3, width=32)
+    branch, trunk = _points(32, 9, tau_min=0.05)
+    kept = derivatives(model, branch, trunk, create_graph=True)
+    free = derivatives(model, branch, trunk, create_graph=False)
+    for name in ("u", "u_x", "u_nu", "u_tau", "u_xx", "u_xnu", "u_nux", "u_nunu"):
+        a, b = getattr(kept, name), getattr(free, name)
+        assert torch.equal(a.detach(), b), name
+        assert a.grad_fn is not None and b.grad_fn is None and not b.requires_grad, name
 
 
 def test_backward_accumulates_so_the_caller_owns_zeroing():
@@ -293,7 +315,9 @@ def test_a1_delta_jump_is_one_at_every_scale(seed: int):
         err = (jump - 1.0).abs()
         assert torch.all(err <= tolerance), (eps, err.max().item(), tolerance.max().item())
         errors.append(err.max().item())
-    assert errors[-1] < 1e-5  # ~ 2 * 1e-7 * |S'| with |S'| = O(1..10) for Xavier weights
+    # Measured max|S'| is ~0.03 for these Xavier seeds, so errors[-1] ~ 6e-9..1e-8, far below
+    # this loose absolute guard. The per-epsilon mean-value tolerance above is the binding check.
+    assert errors[-1] < 1e-5
     assert errors[-1] < errors[0]  # converges toward the unit jump
 
 

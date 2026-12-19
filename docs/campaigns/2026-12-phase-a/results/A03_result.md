@@ -1,7 +1,7 @@
 STATUS: GREEN
 PROCEED: YES
 BLOCKED-ON: NONE
-SUMMARY: torch/matplotlib locked, Eq. 10 model, physical operator, R/B samplers and A1 jump gate pass; 84 tests green.
+SUMMARY: torch/matplotlib locked, Eq. 10 model, physical operator, R/B samplers and A1 jump gate pass; 92 tests green.
 
 <!--
 The four lines above are MACHINE-READ by the next agent. Keep them as the first
@@ -16,7 +16,7 @@ Everything below is for humans.
 | **Branch** | `phase-a/A03-model-physics` |
 | **Agent / date** | Claude Sonnet 5.5, 2026-12-19 |
 | **Wall clock** | not timed by the agent (budget: 3 hours) |
-| **Commits** | 6 including this result file, listed below |
+| **Commits** | 7 or more including review fixes, listed below |
 
 ---
 
@@ -46,17 +46,17 @@ float64 tests, plus the dated findings. No training loop, RAR or L-BFGS (A04). N
 
 ```text
 ===============================
-PASS  lockfile        0.0s
-PASS  ruff lint       0.1s
-PASS  ruff format     0.0s
-PASS  pyrefly         0.6s
-PASS  pytest         12.7s
+PASS  lockfile        0.2s
+PASS  ruff lint       0.4s
+PASS  ruff format     0.4s
+PASS  pyrefly         2.1s
+PASS  pytest         68.3s
 ===============================
 
 All gates passed.
 ```
 
-Run on the pre-result-file tip `9921e38` (the result file is Markdown only). pyrefly reports 0
+Run on the review-fix tip (see §9). pytest wall time is NOT stable: I measured 10–68 s for the same 92 tests, with machine load average ~35 (parallel agents) during the slow runs. `--durations` shows the slowest tests are the pre-existing CLI tests in `tests/test_config.py` (13.5 s, 10.4 s, 5.1 s under load; 3.5 s, 2.1 s, 0.9 s unloaded); the new torch tests are each ≤ 0.2 s. pyrefly reports 0
 errors and 9 warnings; the warnings are missing type stubs for `yaml` and `scipy.stats`
 (pre-existing for yaml; `scipy.stats` is new in `sampling.py`, same class of warning as scipy in
 `reference.py`). No tool config was loosened.
@@ -64,7 +64,7 @@ errors and 9 warnings; the warnings are missing type stubs for `yaml` and `scipy
 Runtime-only check (separate env, `uv sync --locked --no-dev`):
 
 ```text
-8 modules imported without dev dependencies      # pkgutil.walk_packages over deep_svm
+11 modules imported without dev dependencies: deep_svm, config, frozen, model, pde, pipeline, reference, sampling, schema, scorecard, transforms
 run.py ok                                         # uv run --locked --no-dev python run.py --help
 ```
 
@@ -76,8 +76,8 @@ CI's own `runtime-deps` and `secrets` jobs were not run by this agent (orchestra
 
 | Item | Value |
 | --- | --- |
-| Tests | 84 total = 31 baseline + 53 new (13 model, 27 pde, 13 sampling) |
-| Added test time | new files 3.7 s in isolation (incl. ~1.5 s torch import); baseline alone 6.0 s; full suite 9.5–12.7 s. None marked `slow`. |
+| Tests | 92 total = 31 baseline + 61 new (14 model, 33 pde, 14 sampling) |
+| Added test time | new files ≈4 s in isolation (incl. ~1.5 s torch import) when the machine is quiet; full suite 10–68 s depending on load. None marked `slow`. |
 | torch | 2.16.0 exact pin |
 | matplotlib | `>=3.10`; lock resolves 3.11.2 |
 | `uv lock --check` | passes |
@@ -132,7 +132,8 @@ Status is GREEN; these are limits of the evidence, not open DoD items.
    uniform, zero bias, pooled boundary mean, quartic weight 0.1 with the pointwise e⁴ reading
    (the `mean(e²)+0.1 mean(e²)²` variant is not implemented). Sobol (not plain RNG) for draws,
    per plan A4. The ATM draw is x uniform on [−0.05, 0.05] and boundary points alternate −2/+2.
-6. `matplotlib` is declared but no code imports it yet (as the task required); it is
+6. **Softplus threshold (negligible):** torch `Softplus` uses threshold=20 (linear above 20, so its derivative has a discontinuity of about 2e−9 there). Recorded as an observation only; not changed.
+7. `matplotlib` is declared but no code imports it yet (as the task required); it is
    therefore not exercised by the runtime import check.
 
 ---
@@ -176,7 +177,8 @@ d669409  Implement the Eq. 10 DeepONet so the payoff kink is the only non-smooth
 2878ef5  Add the physical-coordinate operator and its analytic and jump gates
 cc4d005  Add seeded samplers with strict Feller rejection and both x warps
 9921e38  Record the physics gate measurements so later Greek defects are attributable
-(this)   Report A03 with gate evidence and the PROJECT_STATE handoff
+1e638f7  Report A03 with gate evidence and the PROJECT_STATE handoff
+REVIEW   Review fixes: see `git log` on the branch tip (spec-pinned order/bounds test and shared BRANCH_NAMES; graph-free derivatives; chunked graph-mode test; comment and docs corrections)
 ```
 
 ## 10. Files changed
@@ -192,5 +194,5 @@ cc4d005  Add seeded samplers with strict Feller rejection and both x warps
  tests/test_sampling.py                   | 104 +++++++
  uv.lock                                  | 501 +++++++++++++++++++++++++++++++
  9 files changed, 1682 insertions(+)
-(plus this result file and the findings wording fix in the final commit)
+(see the commit list for the review-fix commits)
 ```

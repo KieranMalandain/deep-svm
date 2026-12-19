@@ -35,10 +35,10 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.stats import qmc
 
+from deep_svm.model import BRANCH_NAMES
 from deep_svm.transforms import PAPER_BOUNDS
 
 Kind = Literal["R", "B", "uniform", "atm", "boundary"]
-BRANCH = ("kappa", "theta", "sigma", "rho", "r")
 X_MAX = 2.0
 ATM_HALF_WIDTH = 0.05
 _BLOCK = 4096  # proposals per block; the stream is identical for any block size
@@ -120,7 +120,7 @@ def sample_points(n: int, seed: int, kind: Kind, *, offset: int = 0) -> Draw:
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*balance properties.*")
             block = engine.random(_BLOCK)
-        kappa, theta, sigma = (_linear(block[:, i], BRANCH[i]) for i in range(3))
+        kappa, theta, sigma = (_linear(block[:, i], BRANCH_NAMES[i]) for i in range(3))
         ok = feller_ok(kappa, theta, sigma)
         take = np.flatnonzero(ok)[: n - kept_rows]
         if take.size:
@@ -129,7 +129,7 @@ def sample_points(n: int, seed: int, kind: Kind, *, offset: int = 0) -> Draw:
             end = position + int(take[-1]) + 1
         position += block.shape[0]
     u = np.concatenate(kept)
-    branch = np.column_stack([_linear(u[:, i], BRANCH[i]) for i in range(5)])
+    branch = np.column_stack([_linear(u[:, i], BRANCH_NAMES[i]) for i in range(5)])
     u_x = u[:, 5]
     if kind == "R":
         x = warp_r(u_x)

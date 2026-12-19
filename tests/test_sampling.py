@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from deep_svm.model import BRANCH_HIGH, BRANCH_LOW, BRANCH_NAMES
 from deep_svm.sampling import (
     analytic_density,
     feller_ok,
@@ -102,3 +103,13 @@ def test_atm_and_boundary_sets():
 def test_rejects_non_positive_count():
     with pytest.raises(ValueError, match="positive"):
         sample_points(0, 0, "B")
+
+
+def test_branch_column_order_matches_the_model():
+    """Each sampled column lies in the model's bounds for that column, and spans most of them."""
+    d = sample_points(5_000, 4, "B")
+    for j, name in enumerate(BRANCH_NAMES):
+        lo, hi = BRANCH_LOW[j], BRANCH_HIGH[j]
+        col = d.branch[:, j]
+        assert col.min() >= lo and col.max() <= hi, name
+        assert col.max() - col.min() > 0.8 * (hi - lo), name
