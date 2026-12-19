@@ -64,6 +64,12 @@ not widen an `except` to make it pass.
 
 ## Git
 
+**Phase A exception approved by Kieran.** For task branches into
+`epic/phase-a`, follow [Phase A protocol §6](docs/campaigns/2026-12-phase-a/04_AGENT_PROTOCOL.md#6-task-integration)
+in place of the per-task PR and human merge rules here and in guide §§13–17.
+Execution agents still push and stop. The orchestrator reviews and integrates
+their work. Kieran reviews and merges the epic PR into `main`.
+
 Branch from the campaign's base branch `epic/<slug>`, never from `main`
 directly:
 

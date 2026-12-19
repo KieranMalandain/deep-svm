@@ -1,8 +1,9 @@
 # Phase A · Production foundations & Gate A
 
-Base branch `epic/phase-a` (cut from `main` at `213e98c`). Kieran reviews and
-merges. The orchestrator owns this directory, dispatches tasks, triages
-`QUESTIONS.md`, and reviews evidence. Execution agents work one task at a time.
+Base branch `epic/phase-a` (cut from `main` at `213e98c`). The orchestrator owns
+this directory, dispatches tasks, triages `QUESTIONS.md`, reviews evidence and
+[merges reviewed tasks directly into the epic](04_AGENT_PROTOCOL.md#6-task-integration).
+Execution agents work one task at a time. Kieran reviews and merges the epic PR into `main`.
 
 Read [context](00_CONTEXT.md), [targets](01_TARGET_STATE.md),
 [inputs](02_UPSTREAM_CONTRACT.md), [priors](03_DOMAIN_PRIORS.md) and

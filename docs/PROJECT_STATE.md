@@ -2,9 +2,9 @@
 
 ## Next action
 
-Review **A01** (`phase-a/A01-core-package`) against `epic/phase-a`. Once
-A01 merges, dispatch **A02** and **A03** in parallel, followed by **A04** to
-clear Gate A.
+Dispatch **A02** and **A03** in parallel from updated `epic/phase-a` in
+separate worktrees. A01 merged at `0f88774` with `PROCEED: YES`.
+Follow the [direct integration protocol](campaigns/2026-12-phase-a/04_AGENT_PROTOCOL.md#6-task-integration).
 
 | Item | State | Evidence |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ clear Gate A.
 | Local environment | Intermittent hidden editable path file on macOS | See below |
 | Reference pricing and metrics | Four ordinary P02 cases passed all three checks. Short-maturity Greeks and Feller-failing outputs remain unresolved. Hybrid precision policy locked in Q-02. | [Convergence findings](findings/convergence_2026-12-18.md) |
 | Frozen evaluation suites | Validation and sealed test arrays (`256×16×101` headline, `256×16×109` dense-strike) plus 20 diagnostic arrays frozen and deterministically verified with zero overlap. Sealed outcomes remain closed. | [Evaluation findings](findings/evaluation_2026-12-18.md) |
-| Phase A (Gate A) | Campaign opened on `epic/phase-a`; A01 ready for review. Subsequent tasks are queued. | [Phase A](campaigns/2026-12-phase-a/README.md) |
+| Phase A (Gate A) | A01 merged. A02 and A03 await dispatch. A04 depends on both. | [Phase A](campaigns/2026-12-phase-a/README.md) |
 | Training and compute | Laptop (macOS arm64) for dev/tests/smoke runs; Yale Bouchet HPC (Lu Group, Linux GPU) for Phase B+ training and full results. | [Plan](deepsvm-research-plan.md) |
 
 ## Local import failure
@@ -29,7 +29,7 @@ A clean clone worked. [Setup](SETUP.md) gives an isolated uv fallback.
 
 - Dispatch `A02` (bulk validation reference labeling + stratified PDE audit) and
   `A03` (PyTorch DeepONet Eq. 10, $\mathcal{N}[u]$, samplers, A1 jump gate) in
-  parallel after `A01` merges.
+  parallel from the same verified epic commit.
 - Dispatch `A04` (restartable smoke run + Yale Bouchet HPC Slurm template/runbook)
   after `A02` and `A03` merge to clear Gate A.
 - Optional non-blocking `A05`: Fig. 3 curve digitization (`Q-01`) and stretched-grid
