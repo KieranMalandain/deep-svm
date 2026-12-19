@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from deep_svm.audit import AuditSettings
+from deep_svm.labels import LabelPolicy
 from deep_svm.reference import FourierSettings, Point
 from deep_svm.schema import public_path
 
@@ -26,10 +29,20 @@ class Target(SettingsModel):
     manifest: Path
 
 
+class LabelSettings(LabelPolicy):
+    """Bulk labeling policy plus where and how to run it."""
+
+    store: Path
+    chunk_vectors: int = Field(gt=0)
+    workers: int = Field(gt=0)
+    audit: AuditSettings
+
+
 class Settings(SettingsModel):
     fourier: FourierSettings
     quantlib_order: int = Field(ge=1, le=192)
     targets: dict[str, Target]
+    labels: LabelSettings
 
 
 class ReferenceConfig(SettingsModel):
@@ -76,4 +89,30 @@ def validation_config(target: str, root: Path = ROOT) -> Target:
     return Target(
         store=public_path(root / selected.store),
         manifest=public_path(root / selected.manifest),
+    )
+
+
+@dataclass(frozen=True)
+class LabelRun:
+    """Everything a labeling command needs, validated once at the boundary."""
+
+    root: Path
+    fourier: FourierSettings
+    order: int
+    labels: LabelSettings
+    target: Target
+
+    @property
+    def store(self) -> Path:
+        return self.root / self.labels.store
+
+
+def label_config(target: str = "local", root: Path = ROOT) -> LabelRun:
+    settings = _settings(root)
+    return LabelRun(
+        root,
+        settings.fourier,
+        settings.quantlib_order,
+        settings.labels,
+        validation_config(target, root),
     )

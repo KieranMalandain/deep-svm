@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from deep_svm.config import ReferenceConfig, ScoreConfig, Target
+from deep_svm import labeling
+from deep_svm.config import LabelRun, ReferenceConfig, ScoreConfig, Target
 from deep_svm.frozen import load_validation
 from deep_svm.reference import engine_manifest, quantlib_price, reference_record
 from deep_svm.schema import conform_queries, conform_results, digest, read_rows
@@ -54,3 +56,24 @@ def run_score(cfg: ScoreConfig) -> dict[str, Any]:
         "signed_errors": result.signed_errors.to_dicts(),
         "shape": result.shape.to_dicts(),
     }
+
+
+def run_label_pilot(cfg: LabelRun, vectors: int) -> dict[str, Any]:
+    return labeling.run_pilot(cfg, vectors)
+
+
+def run_label_bulk(cfg: LabelRun) -> dict[str, Any]:
+    return labeling.run_bulk(cfg)
+
+
+def run_audit_pde(cfg: LabelRun, limit: int | None) -> dict[str, Any]:
+    return labeling.run_audit(cfg, limit)
+
+
+def run_label_manifest(cfg: LabelRun, summary: Path) -> dict[str, Any]:
+    return labeling.write_manifest(cfg, summary)
+
+
+def run_label_verify(cfg: LabelRun, chunk: str | None) -> dict[str, Any]:
+    grid, _, index = chunk.partition(":") if chunk else ("", "", "")
+    return labeling.verify_labels(cfg, (grid, int(index)) if chunk else None)

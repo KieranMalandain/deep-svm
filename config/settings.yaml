@@ -7,3 +7,39 @@ targets:
   local:
     store: data/p03_frozen
     manifest: docs/campaigns/2026-12-phase0/results/P03_manifest.json
+
+# A02 bulk labeling. Budgets and floors repeat the frozen P02 values in config/convergence.yaml
+# (tests/test_labels.py asserts they agree). Floors are the P02 *ordinary* provisional floors
+# accepted by Q-02: the largest empirical floor over the four ordinary confirmation cases.
+labels:
+  store: data/a02_labels
+  chunk_vectors: 4
+  workers: 9
+  coarse_cutoff: 1024
+  coarse_nodes: 16384
+  coarse_order: 144
+  bump_fractions: [0.0005, 0.00025]
+  price_tolerance: 1.0e-8
+  controls_tolerance: 1.0e-8
+  greek_tolerances: [5.0e-6, 5.0e-4]
+  pde_tolerances: [1.0e-4, 1.0e-3, 2.5e-2]
+  floors: [2.6241189268805254e-05, 0.0004180662082642339, 0.017069105582976807]
+  short_tau: 0.05
+  # Stratified PDE audit (Q-02). Input-only seeded draws, then the last two PDE levels per axis
+  # of config/convergence.yaml (the final two-level change is what P02 tested).
+  audit:
+    seed: 20261219
+    counts:
+      ordinary: 120
+      atm: 120
+      wings: 120
+      short_maturity: 120
+      low_variance: 120
+      high_variance: 120
+      dense_atm: 60
+      feller_failing: 120
+    space: [[0.025, 0.01], [0.0125, 0.005]]
+    steps: [64, 128]
+    domain: [[1.6, 0.8], [3.2, 1.6]]
+    chunk_points: 12
+    max_abs_x: 1.6
