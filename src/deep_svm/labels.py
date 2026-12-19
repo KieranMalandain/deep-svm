@@ -37,7 +37,9 @@ _COL = {name: i for i, name in enumerate(PHYSICAL_FIELDS)}
 STATUS_NAMES = ("accepted", "unresolved", "undefined", "failed")
 ACCEPTED, UNRESOLVED, UNDEFINED, FAILED = range(4)
 EVIDENCE_COLUMNS = tuple(
-    f"{prefix}_{name}" for prefix in ("check_ratio", "quantlib_diff") for name in OUTPUTS
+    f"{prefix}_{name}"
+    for prefix in ("check_ratio", "quantlib_diff", "cheap_checks_pass")
+    for name in OUTPUTS
 )
 
 
@@ -108,11 +110,15 @@ def label_arrays(
     order: int,
     policy: LabelPolicy,
     overrides: Mapping[int, Mapping[str, str]] | None = None,
+    floor_raises: Mapping[int, Mapping[str, float]] | None = None,
 ) -> LabelArrays:
     """Evaluate every non-PDE P02 comparison and apply the status rule to each row.
 
     ``overrides`` maps a row index to ``{output: reason}`` for rows whose PDE audit failed. An
     accepted output with an override is demoted to `unresolved`. The audit never promotes.
+    ``floor_raises`` maps a row index to ``{output: floor}`` from a passed audit. Following the P02
+    rule (the floor is the largest observed discrepancy) an audited row never reports a floor
+    below the provisional one, so the larger of the two is kept.
     """
     n = len(points)
     tau, sigma, x = (points[:, _COL[name]] for name in ("tau", "sigma", "x"))
@@ -255,6 +261,12 @@ def label_arrays(
         status == ACCEPTED
     ]
 
+    for i, per_output in (floor_raises or {}).items():
+        for name, value in per_output.items():
+            o = OUTPUTS.index(name)
+            if status[i, o] == ACCEPTED:
+                floors[i, o] = max(floors[i, o], value)
+
     # Exact payoff rows. The kink strike has undefined derivatives and defined price.
     status[expiry] = ACCEPTED
     floors[expiry] = 0.0
@@ -306,15 +318,17 @@ def label_frame(
     order: int,
     policy: LabelPolicy,
     overrides: Mapping[str, Mapping[str, str]] | None = None,
+    floor_raises: Mapping[str, Mapping[str, float]] | None = None,
 ) -> pl.DataFrame:
     """Label a query frame and return RESULT_SCHEMA columns plus the evidence columns."""
     points = queries.select(*PHYSICAL_FIELDS).to_numpy().astype(np.float64)
     ids = queries["point_id"].to_list()
-    by_row = None
-    if overrides:
-        position = {point_id: i for i, point_id in enumerate(ids)}
-        by_row = {position[key]: value for key, value in overrides.items() if key in position}
-    arrays = label_arrays(points, fourier, order, policy, by_row)
+    position = {point_id: i for i, point_id in enumerate(ids)}
+
+    def by_row(mapping: Mapping[str, Mapping[str, Any]] | None) -> dict[int, Any] | None:
+        return {position[k]: v for k, v in (mapping or {}).items() if k in position} or None
+
+    arrays = label_arrays(points, fourier, order, policy, by_row(overrides), by_row(floor_raises))
     engine_hash = digest(label_engine(fourier, order, policy))
     positive = queries["tau"].to_numpy() > 0
     records: dict[str, Any] = {
@@ -340,6 +354,11 @@ def label_frame(
         f"quantlib_diff_{name}": pl.Series(arrays.quantlib_diff[:, o], dtype=pl.Float64).fill_nan(
             None
         )
+        for o, name in enumerate(OUTPUTS)
+    }
+    positive_time = queries["tau"].to_numpy() > 0
+    extras |= {
+        f"cheap_checks_pass_{name}": pl.Series(arrays.ungated_pass[:, o] & positive_time)
         for o, name in enumerate(OUTPUTS)
     }
     return result.with_columns(**extras)

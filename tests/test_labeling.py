@@ -35,9 +35,19 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LabelRun:
     return dataclasses.replace(base, labels=labels, root=tmp_path)
 
 
-def _context(run: LabelRun, overrides: dict[str, dict[str, str]] | None = None) -> Context:
+def _context(
+    run: LabelRun,
+    overrides: dict[str, dict[str, str]] | None = None,
+    floor_raises: dict[str, dict[str, float]] | None = None,
+) -> Context:
     return Context(
-        run.target.store, run.target.manifest, run.fourier, run.order, run.labels, overrides or {}
+        run.target.store,
+        run.target.manifest,
+        run.fourier,
+        run.order,
+        run.labels,
+        overrides or {},
+        floor_raises or {},
     )
 
 
@@ -148,3 +158,15 @@ def test_cli_exposes_the_thin_labeling_commands() -> None:
     assert result.returncode == 0
     for command in ("label-pilot", "audit-pde", "label-bulk", "label-manifest", "label-verify"):
         assert command in result.stdout
+
+
+def test_passed_audit_can_only_raise_the_reported_floor(run: LabelRun) -> None:
+    jobs = labeling.plan_jobs(run, run.store / "labels", ["synthetic"])
+    target_id = "validation-synthetic-v000-s00-x000"
+    floor = run.labels.floors
+    raises = {target_id: {"u": floor[0] * 10, "delta": floor[1] / 10}}
+    label_job(jobs[0], _context(run, {}, raises))
+    frame = pl.read_parquet(jobs[0].path)
+    assert frame["u_floor"][0] == floor[0] * 10
+    assert frame["delta_floor"][0] == floor[1]  # a smaller audit floor never lowers it
+    assert frame["k_gamma_floor"][0] == floor[2]

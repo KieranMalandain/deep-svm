@@ -64,6 +64,7 @@ class Context:
     order: int
     policy: LabelPolicy
     overrides: dict[str, dict[str, str]]
+    floor_raises: dict[str, dict[str, float]]
 
 
 @cache
@@ -74,7 +75,11 @@ def load_grid(store: Path, manifest: Path, name: str) -> FrozenGrid:
     return load_diagnostic(store, name, manifest)
 
 
-def _context(run: LabelRun, overrides: dict[str, dict[str, str]]) -> Context:
+def _context(
+    run: LabelRun,
+    overrides: dict[str, dict[str, str]],
+    floor_raises: dict[str, dict[str, float]] | None = None,
+) -> Context:
     return Context(
         run.target.store,
         run.target.manifest,
@@ -82,6 +87,7 @@ def _context(run: LabelRun, overrides: dict[str, dict[str, str]]) -> Context:
         run.order,
         run.labels,
         overrides,
+        floor_raises or {},
     )
 
 
@@ -104,7 +110,14 @@ def label_job(job: Job, context: Context) -> dict[str, Any]:
         return {"path": str(job.path), "skipped": True, "seconds": 0.0}
     grid = load_grid(context.store, context.manifest, job.grid)
     queries = grid.queries(range(job.start, job.stop))
-    frame = label_frame(queries, context.fourier, context.order, context.policy, context.overrides)
+    frame = label_frame(
+        queries,
+        context.fourier,
+        context.order,
+        context.policy,
+        context.overrides,
+        context.floor_raises,
+    )
     sha = write_atomic(frame, job.path)
     return {
         "path": str(job.path),
@@ -154,6 +167,24 @@ def overrides_from_audit(audit: pl.DataFrame, policy: LabelPolicy) -> dict[str, 
     return result
 
 
+def floors_from_audit(audit: pl.DataFrame) -> dict[str, dict[str, float]]:
+    """Per-point empirical floors of rows whose full P02 evidence passed."""
+    result: dict[str, dict[str, float]] = {}
+    for row in audit.iter_rows(named=True):
+        for name in OUTPUTS:
+            floor = row[f"audit_floor_{name}"]
+            if row[f"audit_status_{name}"] == "accepted" and floor is not None:
+                result.setdefault(row["point_id"], {})[name] = floor
+    return result
+
+
+def audit_context(run: LabelRun) -> Context:
+    audit = load_audit(run.store)
+    if audit is None:
+        return _context(run, {})
+    return _context(run, overrides_from_audit(audit, run.labels), floors_from_audit(audit))
+
+
 def load_audit(store: Path) -> pl.DataFrame | None:
     files = sorted((store / "audit").glob("chunk_*.parquet"))
     return pl.concat([pl.read_parquet(f) for f in files]) if files else None
@@ -196,15 +227,15 @@ def run_pilot(run: LabelRun, vectors: int) -> dict[str, Any]:
 
 def run_bulk(run: LabelRun) -> dict[str, Any]:
     started = time.perf_counter()
-    audit = load_audit(run.store)
-    overrides = overrides_from_audit(audit, run.labels) if audit is not None else {}
+    context = audit_context(run)
     jobs = plan_jobs(run, run.store / "labels")
-    results = _run_jobs(run, jobs, _context(run, overrides))
+    results = _run_jobs(run, jobs, context)
     report = {
         "chunks": len(jobs),
         "skipped": sum(r["skipped"] for r in results),
         "rows": sum(r.get("rows", 0) for r in results),
-        "audit_overrides": len(overrides),
+        "audit_demotions": sum(len(v) for v in context.overrides.values()),
+        "audit_floor_updates": sum(len(v) for v in context.floor_raises.values()),
         "wall_seconds": time.perf_counter() - started,
     }
     _append_log(run.store, {"event": "bulk", **report})
@@ -454,11 +485,9 @@ def verify_labels(run: LabelRun, recompute: tuple[str, int] | None = None) -> di
         grid, index = recompute
         jobs = {j.path.name: j for j in plan_jobs(run, run.store / "labels", [grid])}
         job = jobs[f"chunk_{index:04d}.parquet"]
-        audit = load_audit(run.store)
-        overrides = overrides_from_audit(audit, run.labels) if audit is not None else {}
         replay = Job(job.grid, job.start, job.stop, run.store / "replay" / job.path.name)
         replay.path.unlink(missing_ok=True)
-        label_job(replay, _context(run, overrides))
+        label_job(replay, audit_context(run))
         report["replayed_chunk"] = f"{grid}/chunk_{index:04d}"
         report["replay_sha256"] = file_sha256(replay.path)
         report["stored_sha256"] = file_sha256(job.path)
