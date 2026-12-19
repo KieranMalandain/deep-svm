@@ -1,0 +1,461 @@
+{
+  "columns": [
+    "kappa",
+    "theta",
+    "sigma",
+    "rho",
+    "r",
+    "x",
+    "nu",
+    "tau",
+    "strike"
+  ],
+  "configuration_sha256": "f938f73a09dfee3800beb99590054005d3b68d2afc0dd86f94b7660abaa29b21",
+  "diagnostics": {
+    "figure3": {
+      "cases": [
+        1,
+        2,
+        3
+      ],
+      "passes_feller": [
+        3
+      ]
+    },
+    "figure4": {
+      "bottom_in_box_branch": [
+        false,
+        false,
+        true
+      ],
+      "bottom_passes_feller": [
+        false,
+        false,
+        true
+      ],
+      "bottom_time_counts": [
+        101,
+        201
+      ],
+      "panels": [
+        "top-left",
+        "top-middle",
+        "top-right",
+        "bottom-left",
+        "bottom-middle",
+        "bottom-right"
+      ],
+      "printed_residual_mse": [
+        7.565e-11,
+        1.805e-10,
+        3.003e-10,
+        1.4e-08,
+        4.4e-09,
+        1.1e-11
+      ],
+      "top_filtered_stream": {
+        "acceptance_rate": 0.5197969543147208,
+        "accepted": 512,
+        "considered_offsets": [
+          0,
+          985
+        ],
+        "dimension": 5,
+        "drawn_offsets": [
+          0,
+          2048
+        ],
+        "rejected": 473,
+        "scramble_seed": 4993
+      },
+      "top_primary_prefix": 256,
+      "top_sensitivity_prefix": 512,
+      "top_unfiltered_offsets": [
+        0,
+        512
+      ]
+    },
+    "files": {
+      "expiry.npy": {
+        "bytes": 344,
+        "dtype": "<f8",
+        "sha256": "b05d7ad448b926a8e23d7a87b7712bf118f87e15f8ce5b7191b4c040a4ef696e",
+        "shape": [
+          1,
+          1,
+          3,
+          9
+        ]
+      },
+      "figure3.npy": {
+        "bytes": 86744,
+        "dtype": "<f8",
+        "sha256": "01aa1ec0452e1bc73dbbafd804d9ef779d58260635f77b0f59feed1c410a58fe",
+        "shape": [
+          3,
+          1,
+          401,
+          9
+        ]
+      },
+      "figure3_scale.npy": {
+        "bytes": 776,
+        "dtype": "<f8",
+        "sha256": "a418f962955f62b11ab329d6b59dbba2888d3af98126ff0dd348829beaa1feab",
+        "shape": [
+          3,
+          1,
+          3,
+          9
+        ]
+      },
+      "figure3_strike_offsets.npy": {
+        "bytes": 2720,
+        "dtype": "<f8",
+        "sha256": "cf011deb69393a4d8343956857ac194994b14b5ea15968035b23588ed0d3c3b5",
+        "shape": [
+          3,
+          1,
+          12,
+          9
+        ]
+      },
+      "figure4_bottom_branches.npy": {
+        "bytes": 248,
+        "dtype": "<f8",
+        "sha256": "2a3282b91e87491fda41e270239f0fff8e50df31bdd248d4dc88ca402272ee5e",
+        "shape": [
+          3,
+          5
+        ]
+      },
+      "figure4_bottom_times.npy": {
+        "bytes": 936,
+        "dtype": "<f8",
+        "sha256": "031c4ba3a0c34b3639f19cb969e0cb07c4778ff5c34d160ef8f9f4c5d1655791",
+        "shape": [
+          101
+        ]
+      },
+      "figure4_bottom_times_doubled.npy": {
+        "bytes": 1736,
+        "dtype": "<f8",
+        "sha256": "6187294e178e1a1baeb413542f5bcf01872874656a9128ab10ba47ebd896a662",
+        "shape": [
+          201
+        ]
+      },
+      "figure4_exact_atm.npy": {
+        "bytes": 136,
+        "dtype": "<f8",
+        "sha256": "02fcf6a2d17f32c6d543e461ca7153bb33744f77743d69e715d9cfbce788ca0c",
+        "shape": [
+          1
+        ]
+      },
+      "figure4_in_box_nu.npy": {
+        "bytes": 776,
+        "dtype": "<f8",
+        "sha256": "6eb12128beb71cebb85b19b66f60f646efe5b9df07bd97732f6f834438716243",
+        "shape": [
+          81
+        ]
+      },
+      "figure4_in_box_nu_centers.npy": {
+        "bytes": 768,
+        "dtype": "<f8",
+        "sha256": "95745bc7c0ed6ee77cf8898b2b9f81e921bb07f7a36864aaeb3cb7334fc8da4f",
+        "shape": [
+          80
+        ]
+      },
+      "figure4_nu.npy": {
+        "bytes": 776,
+        "dtype": "<f8",
+        "sha256": "48294bd6fe0075e6db5e2e2e223c41ff2c5b325885126f89716fa20339ab415c",
+        "shape": [
+          81
+        ]
+      },
+      "figure4_nu_centers.npy": {
+        "bytes": 768,
+        "dtype": "<f8",
+        "sha256": "525d65df4a8ea927d90075ea22397bce71c52eba50603ab6e07264cff8e2c57c",
+        "shape": [
+          80
+        ]
+      },
+      "figure4_top_filtered.npy": {
+        "bytes": 20608,
+        "dtype": "<f8",
+        "sha256": "4d7dfa59650c58c20db2e358b36b8f7946c6ea073a516214abc87c589143379b",
+        "shape": [
+          512,
+          5
+        ]
+      },
+      "figure4_top_filtered_offsets.npy": {
+        "bytes": 4224,
+        "dtype": "<i8",
+        "sha256": "8eaabf29b3ec205a69315377fea1a4f5301f5c0f45aec3b592a908ad80e31acc",
+        "shape": [
+          512
+        ]
+      },
+      "figure4_top_fixed_times.npy": {
+        "bytes": 152,
+        "dtype": "<f8",
+        "sha256": "9a74a65719ed1b4c34d383481b359c5719d53528cb1467e487234180abddc365",
+        "shape": [
+          3
+        ]
+      },
+      "figure4_top_unfiltered.npy": {
+        "bytes": 20608,
+        "dtype": "<f8",
+        "sha256": "940d1b11936652ae59f5212b86d1541159e54ed5f4ce175237085e10c389a650",
+        "shape": [
+          512,
+          5
+        ]
+      },
+      "figure4_x.npy": {
+        "bytes": 1736,
+        "dtype": "<f8",
+        "sha256": "8e7ae421282964adcc88654a7ce5b52655d6230e2e39e277a98dc7056764b45f",
+        "shape": [
+          201
+        ]
+      },
+      "figure4_x_centers.npy": {
+        "bytes": 1728,
+        "dtype": "<f8",
+        "sha256": "2c59ef1fb388f42ec3a073bc73b1e9f25e531387d24fd9d7d14040079d61b6d7",
+        "shape": [
+          200
+        ]
+      },
+      "slide8.npy": {
+        "bytes": 288848,
+        "dtype": "<f8",
+        "sha256": "9c1b0655407712a5a335df5e232986722ea715868934c0b7afe7e0234bf74c67",
+        "shape": [
+          10,
+          1,
+          401,
+          9
+        ]
+      },
+      "slide8_strike_offsets.npy": {
+        "bytes": 8768,
+        "dtype": "<f8",
+        "sha256": "69c3a5ceb153b0b4f79ee87aecb1ca7f1048041dc3654c4952a61b7467b56bf8",
+        "shape": [
+          10,
+          1,
+          12,
+          9
+        ]
+      }
+    },
+    "slide8": {
+      "cases": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "passes_feller": [
+        3,
+        10
+      ]
+    }
+  },
+  "format": "P03-v1",
+  "id_format": "{split}-{grid}-v{zero_based_vector:03d}-s{zero_based_state:02d}-x{zero_based_x:03d}",
+  "lock_sha256": "93943a5375865233c6fbdcd0c3e3d333d584daf74a78e0a2a344ebbccfc452e3",
+  "numpy": "2.4.3",
+  "p02_settings_sha256": "27ae9d48f41b046a077641588404e84364cbf03c9a38a0704e35474897b41379",
+  "probe_sha256": "a9f14352ad7b68814be5da40bec6b3ed7da24b99c97c47ffcd01085e0156ac11",
+  "scipy": "1.17.1",
+  "split_overlap": {
+    "shared_branches": 0,
+    "shared_physical_points": 0
+  },
+  "splits": {
+    "sealed_inputs": {
+      "columns": [
+        "kappa",
+        "theta",
+        "sigma",
+        "rho",
+        "r",
+        "x",
+        "nu",
+        "tau",
+        "strike"
+      ],
+      "counts": {
+        "dense_strike": 446464,
+        "headline": 413696
+      },
+      "files": {
+        "branch_offsets.npy": {
+          "bytes": 2176,
+          "dtype": "<i8",
+          "sha256": "66dcef78446d619da875ec33bb334c763fc839350bffe6afa3ad6fd462313260",
+          "shape": [
+            256
+          ]
+        },
+        "dense_strike.npy": {
+          "bytes": 32145536,
+          "dtype": "<f8",
+          "sha256": "5ac92ace8269e5ab19e752e7143a99ba51c1d124c3cc5df4d095a1663aa8bf7b",
+          "shape": [
+            256,
+            16,
+            109,
+            9
+          ]
+        },
+        "headline.npy": {
+          "bytes": 29786240,
+          "dtype": "<f8",
+          "sha256": "fbe0489de182c45b25138b87bacfd4c342e679531e4d2c92f9c978e6edfc8c3d",
+          "shape": [
+            256,
+            16,
+            101,
+            9
+          ]
+        }
+      },
+      "split": "sealed_inputs",
+      "streams": {
+        "branch": {
+          "acceptance_rate": 0.504930966469428,
+          "accepted": 256,
+          "considered_offsets": [
+            0,
+            507
+          ],
+          "dimension": 5,
+          "drawn_offsets": [
+            0,
+            2048
+          ],
+          "rejected": 251,
+          "scramble_seed": 4931
+        },
+        "state": {
+          "acceptance_rate": 1.0,
+          "accepted": 4096,
+          "considered_offsets": [
+            0,
+            4096
+          ],
+          "dimension": 2,
+          "drawn_offsets": [
+            0,
+            4096
+          ],
+          "rejected": 0,
+          "scramble_seed": 4933
+        }
+      },
+      "suite_sha256": "81852ebb1be800f29cc9a0ecc96bb38c60607510cfce16d8e2decee207540836"
+    },
+    "validation": {
+      "columns": [
+        "kappa",
+        "theta",
+        "sigma",
+        "rho",
+        "r",
+        "x",
+        "nu",
+        "tau",
+        "strike"
+      ],
+      "counts": {
+        "dense_strike": 446464,
+        "headline": 413696
+      },
+      "files": {
+        "branch_offsets.npy": {
+          "bytes": 2176,
+          "dtype": "<i8",
+          "sha256": "4772567313406ddf9ee7cd395dc83ddfbbcc33ad8a561a6f14a79a2d7bd10504",
+          "shape": [
+            256
+          ]
+        },
+        "dense_strike.npy": {
+          "bytes": 32145536,
+          "dtype": "<f8",
+          "sha256": "a5439230075c4bdee2a08adbb7d4e6faf31a48c8bb5f0f74326437d7186bb4c0",
+          "shape": [
+            256,
+            16,
+            109,
+            9
+          ]
+        },
+        "headline.npy": {
+          "bytes": 29786240,
+          "dtype": "<f8",
+          "sha256": "c8666e011c1759910946753ffb7ff158a0e92b08f23f78536d32ba21a3f018f1",
+          "shape": [
+            256,
+            16,
+            101,
+            9
+          ]
+        }
+      },
+      "split": "validation",
+      "streams": {
+        "branch": {
+          "acceptance_rate": 0.5245901639344263,
+          "accepted": 256,
+          "considered_offsets": [
+            0,
+            488
+          ],
+          "dimension": 5,
+          "drawn_offsets": [
+            0,
+            2048
+          ],
+          "rejected": 232,
+          "scramble_seed": 4817
+        },
+        "state": {
+          "acceptance_rate": 1.0,
+          "accepted": 4096,
+          "considered_offsets": [
+            0,
+            4096
+          ],
+          "dimension": 2,
+          "drawn_offsets": [
+            0,
+            4096
+          ],
+          "rejected": 0,
+          "scramble_seed": 4819
+        }
+      },
+      "suite_sha256": "ea6d2a4a942d8797d35b9f99c0a715d0a281d1de6b1fca5aa2a9b925de43b31e"
+    }
+  },
+  "stage": "frozen",
+  "storage": "NumPy .npy, little-endian IEEE binary64 or signed int64; C order"
+}
