@@ -1,9 +1,8 @@
 # DeepSVM research specification
 
-**Status · 18 December 2026.** The paper defines the historical v1.0.0 model.
-The demo in §4 is the only production pipeline. A standalone discovery
-probe has exercised the proposed numerical schema with nine queries.
-The schema awaits review under [the build guide §2](REPO_BUILD_GUIDE.md).
+**Status · 19 December 2026.** The paper defines the historical v1.0.0
+model. The package implements the numerical records, Fourier and QuantLib
+reference estimates, frozen validation loading and sliced comparisons.
 
 ## 1. Purpose and audience
 
@@ -52,26 +51,11 @@ samples. Preserve the printed labels even when several cases share parameters.
 
 The margin is derived in the plan. Neither the plots nor their annotations
 supply pointwise labels. New draws and numerical solutions must be versioned
-separately. The local archive is unnecessary for running the demo.
+separately. The reference commands run with the committed cases and manifests.
 
 ## 4. Canonical schema
 
-### Implemented demo (schema version 1)
-
-[Schema code](../src/deep_svm/schema.py) governs the existing store. A fresh
-one-day build for 2026-09-01 produced two distinct keys, AAA and BBB for
-metric level. This checks plumbing only.
-
-| Column | Polars type | Supplied by | Meaning |
-| --- | --- | --- | --- |
-| session_date | Date | demo | Inclusive calendar day |
-| entity | Utf8 | demo | Enabled code |
-| metric | Utf8 | demo | level |
-| value | Float64 | demo | 100 plus zero-based row index in this fetch |
-| provenance | Utf8 | demo | demo |
-| value_rank | Int64 | transform | Descending within day and metric, minimum rank on ties, null stays null |
-
-### Proposed numerical records · P-01 sample
+[Schema code](../src/deep_svm/schema.py) defines the Polars column types and identity.
 
 One query per (suite_hash, point_id). A suite manifest hashes the ordered
 input array, generation recipe and split. One result per (suite_hash,
@@ -81,7 +65,7 @@ the seed, configuration and checkpoint hashes. No joins on rounded floats.
 
 | Columns | Type per column | Origin and rule |
 | --- | --- | --- |
-| suite_hash, point_id, split, case_id | Utf8 | Generator. Stable ID within suite, split role and source case |
+| suite_hash, point_id, split, case_id | Utf8 | Generator. Stable ID within suite, split role and grid or source case |
 | kappa, theta, sigma, rho, r | Float64 | Generator in branch order |
 | x, nu, tau, strike | Float64 | Generator in physical units, strike in price units |
 | spot, feller_margin | Float64 | Derived K exp(x), 2κθ−σ² |
@@ -90,12 +74,17 @@ the seed, configuration and checkpoint hashes. No joins on rounded floats.
 | u, delta, k_gamma | Float64 | Engine outputs in §5 units |
 | u_status, delta_status, k_gamma_status | Utf8 | Per output, accepted, unresolved, undefined or failed |
 | u_floor, delta_floor, k_gamma_floor | Float64 | Empirical absolute uncertainties from refinement and independent comparisons |
+| reason | Utf8 | Explanation required when any output is unresolved, undefined or failed |
 
-Keys and inputs are required. Retain failed rows with typed nulls for unavailable
-values and a reason in the run log. An accepted reference requires a finite value
-and documented floor. Preserve raw estimates for unresolved points. Verify types,
-units, status counts and uniqueness against actual output before adoption.
-No change to the demo contract is authorized by this proposal.
+Keys and physical inputs are required. An accepted output has a finite
+value and a documented nonnegative floor. An unresolved output retains its finite raw estimate and carries a null floor. Undefined and failed outputs
+carry typed null values and floors. The expiry kink has undefined Delta and
+KΓ. Other results in that row remain independently eligible.
+
+Conformance normalizes header case and whitespace, accepts native numerics
+and numeric strings, and ignores wholly blank container rows. It validates
+supplied physical derivations before regenerating them. Failures preserve
+their key and reason. Reordering rows has no effect on keyed comparisons.
 
 #### Observed fixture at dd8923d
 
@@ -104,7 +93,7 @@ No change to the demo contract is authorized by this proposal.
 [nine explicit cases](../config/reference.yaml). Its top-level objects are
 `suite` (ordered queries, units, split and recipe), `engine` (method, levels,
 script and lock digests) and `rows` (one result per query). Each row has
-all 28 columns above plus `reason` (Utf8) and `refinements` (ordered list of
+all 29 columns above plus `refinements` (ordered list of
 objects with Float64 u, delta and k_gamma). Seven fourier rows each have
 three earlier estimates. Two payoff rows have empty lists. Final values
 are in the named columns. No aggregate reduction is applied.
@@ -113,12 +102,12 @@ Both key counts are nine. Seven rows are in the paper box, eight pass
 strict Feller and six satisfy both. Seven are positive-time and two at
 expiry. All nine u values and eight values of each Greek are unresolved.
 Both derivatives at the expiry strike are undefined and null. No failures,
-no accepted values, 27 null floors. JSON null carries no type information,
-so the proposed floor types remain unverified. The fixture has no failed-row
-example, independent solver, absolute error bounds, raw physical V or Gamma,
+no accepted values and 27 null floors. The production adapter assigns Float64
+even when all floor values are null. The fixture has no failed-row example,
+independent solver, absolute error bounds, raw physical V or Gamma,
 model metadata, training data or sealed evaluation outcomes. Under numerical
 failure this small probe aborts before publishing a replacement fixture.
-The full comparison still needs the failed-row retention policy above.
+The production schema tests failed rows independently of this recorded sample.
 
 Recheck the counts from the repository root with
 
@@ -151,7 +140,9 @@ Report mean |d|, √mean(d²), nearest-rank p95 of |d| (rank ceil(0.95 n)),
 max |d| and its point ID (lexicographically first on ties). Give requested,
 eligible, scored, failed, unresolved and undefined counts. Empty slices have
 no score. Fail comparisons on duplicate/missing IDs or nonfinite predictions
-on eligible rows. Preserve signed errors. Avoid division by near-zero prices.
+on eligible rows. Preserve signed errors keyed by suite and point. Each scored
+suite, split and case uses one reference engine. Avoid division by near-zero
+prices.
 
 Keep independent validation, sealed test, dense strike diagnostics, historical
 cases and extrapolation separate. Use equal weight per point within each stated
@@ -159,39 +150,37 @@ grid. Report |x| ≤ 0.05 and its complement, τ ≤ 0.05 at positive time,
 ν ≤ 0.04, ν ≥ 0.30 and the two domain flags. Slices may overlap. Score expiry
 separately. At the exact nonsmooth strike retain price and one-sided tests,
 exclude undefined derivatives from smooth comparisons and show counts.
-Report minimum Gamma, negative frequency and magnitude, Delta violations,
-price bounds and decreasing or nonconvex spot-grid segments. Use divided
-differences on unequal spot intervals. Keep residual MSE, tails, boundary
-and payoff errors separate from reference errors.
+Report minimum Gamma and KΓ, negative frequency and maximum magnitude, Delta
+violations, price bounds and decreasing or nonconvex spot-grid segments. Use
+adjacent divided differences in S/K at fixed branch, variance, maturity and
+strike. Skip differences across missing candidate prices. Keep residual MSE,
+tails, boundary and payoff errors separate from reference errors.
 
 ## 6. Storage and reproducibility
 
-Demo writes sorted local Parquet with last incoming row winning on
-(session_date, entity, metric). Identical windows repeat exactly. Overlapping
-windows can change values because the demo counter restarts. Research artifacts
-instead need immutable, hash-checked manifests and arrays under ignored data/,
-with repeat generation checked for identical keys and content. Commit small
-reviewable JSON fixtures and findings only. Keep sealed outputs inaccessible
-to selection and record the single final evaluation.
+Research artifacts use immutable manifests and arrays under ignored
+`data/`. The P03 validation loader verifies the suite identity, file sizes,
+SHA-256 hashes, shapes and dtypes against the tracked freeze. Stable point IDs
+encode the grid and array indices. Public historical grids retain their printed
+scenario IDs. Commit small reviewable JSON fixtures and findings. The sealed
+evaluation is handled in Phase D.
 
 ## 7. Layout, config and CLI
 
 ```text
 run.py
-config/{domain,settings,reference}.yaml
+config/{domain,settings,reference,convergence,evaluation}.yaml
 src/deep_svm/
   __init__.py  py.typed  config.py  schema.py  transforms.py  pipeline.py
-  sources/{__init__,base,demo}.py
-  storage/{__init__,backend,writer}.py
-scripts/{README.md,check.py,probe_reference.py}
+  reference.py  frozen.py  scorecard.py
+scripts/{README.md,check.py,probe_reference.py,probe_convergence.py,probe_evaluation.py}
 tests/{fixtures/,conftest.py,test_*.py}
 docs/{campaigns/,findings/,original-paper/ (local only),*.md}
 data/
 ```
 
-[CLI](CLI.md) owns the flag table, window validity matrix and examples.
-[Architecture](ARCHITECTURE.md) describes how YAML and flags become one
-validated Config. The [discovery probe](../scripts/probe_reference.py)
+[CLI](CLI.md) owns the command table and examples. [Architecture](ARCHITECTURE.md)
+describes the package data flow. The [Phase 0 discovery probe](../scripts/probe_reference.py)
 runs separately with `uv run --locked python scripts/probe_reference.py --replay`.
 
 ## 8. Delivery and non-goals
@@ -218,8 +207,8 @@ differences. Numerical checks and stopping conditions live in the
 
 | Probe | Evidence needed before proceeding |
 | --- | --- |
-| P-01 | Sample and key checks recorded above. Review the schema before feature code. |
-| P-02 | Measure price and Greek convergence separately and resolve independent engine disagreements. |
-| P-03 | Demonstrate deterministic split hashes, disjoint draws and feasible generation cost before sealing. |
+| P-01 | Recorded sample and exact key counts verified by the canonical schema tests. |
+| P-02 | Provisional ordinary precision adopted in Q-02. Keep unresolved stress outputs visible. |
+| P-03 | Validation and diagnostics frozen. The production loader verifies public inputs against the freeze. |
 
 See [open decisions](campaigns/2026-12-phase0/QUESTIONS.md) for defaults.

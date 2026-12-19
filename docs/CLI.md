@@ -1,61 +1,23 @@
-# Synthetic demo CLI
+# Heston reference and evaluation CLI
 
-Only build and show are implemented. Neither computes option prices
-(REPO_BUILD_GUIDE §6).
+Run the commands from a checkout with `uv sync --locked` completed.
+
+| Command | Inputs | Output |
+| --- | --- | --- |
+| `reference` | Nine explicit points from the configured discovery YAML | JSON with Fourier records, method identity and independent QuantLib prices |
+| `verify-validation` | `--target local` by default. The name resolves through `config/settings.yaml`. | JSON with the frozen validation suite hash and both grid counts |
+| `score REFERENCE PREDICTIONS` | Two JSON arrays of canonical result and prediction rows. Each may also be wrapped in a `rows` field. | JSON with per-slice metrics, signed errors and option-shape diagnostics |
 
 ```bash
 uv run python run.py --help
-uv run python run.py build --help
+uv run python run.py reference
+uv run python run.py verify-validation --target local
+uv run python run.py score data/qualified-reference.json data/predictions.json
 ```
 
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `build` | Fetch a window, transform it, upsert into the store. |
-| `show` | Print the head of the store. Read-only. |
-
-## Flags
-
-| Flag | Values | Default | Meaning |
-| --- | --- | --- | --- |
-| `--source` | `demo` | `demo` | Build only. Synthetic observations. |
-| `--target` | a name from `config/settings.yaml` | `local` | Resolves the backend. **Names only, never paths.** |
-| `--start` | ISO date | see below | Build only. Inclusive start. |
-| `--end` | ISO date | see below | Build only. Inclusive end. |
-| `--date` | ISO date | — | Build only. Shorthand for `--start X --end X`. |
-| `--limit` | int | `10` | (`show` only) rows to print. |
-
-## The window, and why the default is what it is
-
-| Given | Resolves to |
-| --- | --- |
-| nothing | yesterday → yesterday |
-| `--date D` | D → D |
-| `--start A --end B` | A → B |
-| `--date` **and** `--start`/`--end` | error: pick one form |
-| only one of `--start` and `--end` | error: state both ends explicitly |
-| `--end` before `--start` | error |
-
-Days are calendar days, including weekends. Invalid config exits with code 2.
-Both commands accept `--target local` and `--help`. Only build accepts a window.
-
-## Worked examples
-
-```bash
-# Steady state: yesterday's session into the local store.
-uv run python run.py build
-
-# One named session, e.g. re-running a day that failed.
-uv run python run.py build --date 2026-09-01
-
-# A backfill window.
-uv run python run.py build --start 2026-08-01 --end 2026-08-31
-
-# Inspect what landed.
-uv run python run.py show --limit 20
-```
-
-The same window and configuration give identical rows on repeat. A different
-window can overwrite overlapping values because the synthetic counter restarts.
-A missing store reads as an empty frame.
+Each command supports `--help`. An unknown target, unreadable input or
+inconsistent comparison exits with code 2. The reference command keeps numerical
+failures in its results and leaves reference convergence to a separate qualification run. The validation
+verifier reads the frozen validation data
+already present at the configured target. The score command requires identical
+physical queries for every key. See the [numerical contract](SPEC.md#4-canonical-schema).

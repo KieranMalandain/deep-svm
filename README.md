@@ -5,10 +5,10 @@ and recover its Delta and Gamma near the strike? The original DeepSVM paper
 showed similar-looking price curves alongside visibly different sensitivities.
 This project rebuilds that experiment from the surviving paper and figures.
 
-**Phase 0 · Establish the reference.** We need to know how accurately we can
-compute a price and its derivatives before judging a network. The current code
-runs a synthetic data pipeline. No Heston pricer, learned weights, training run
-or speed result has been recovered here.
+**Phase A · Build the reference and evaluation package.** The repository
+can price European calls and evaluate predictions against independently
+qualified reference values. The included nine-case reference command produces
+diagnostics. Gate A training and bulk validation labeling are separate steps.
 
 ## Research order
 
@@ -23,7 +23,7 @@ The model names above describe research milestones. Package releases follow
 the [changelog](CHANGELOG.md). The December 2025 slides supply secondary
 stress cases. Their training loss is outside the v1.0.0 acceptance criteria.
 
-## Run the scaffold
+## Run a reference check
 
 With Git and [uv](https://docs.astral.sh/uv/getting-started/installation/),
 from the repository root run
@@ -32,13 +32,13 @@ from the repository root run
 uv sync --locked
 uv run pre-commit install
 uv run python scripts/check.py
-uv run python run.py build --date 2026-09-01
-uv run python run.py show
+uv run python run.py reference
 ```
 
-A fresh store has two synthetic rows, AAA and BBB, for that day. Repeating
-the same build leaves two rows. No market data, GPU or local PDFs are needed.
-See [setup](docs/SETUP.md) and the [demo CLI](docs/CLI.md).
+The command evaluates nine physical queries, including the deterministic
+limit and strike at expiry. It reports normalized call price, Delta,
+strike-scaled Gamma and a QuantLib price cross-check. No market data, GPU
+or local PDFs are needed. See the [setup](docs/SETUP.md) and [CLI](docs/CLI.md).
 
 ## Navigate the project
 
@@ -51,5 +51,5 @@ See [setup](docs/SETUP.md) and the [demo CLI](docs/CLI.md).
   config/, the importable package in src/deep_svm/, tests/, executable scripts/
   and local data/. The original archive in docs/original-paper/ stays local.
 - Contributors start with [AGENTS.md](AGENTS.md) and the
-  [build guide](docs/REPO_BUILD_GUIDE.md). Branch from epic/phase0 using
-  phase0/&lt;task-id&gt;-&lt;slug&gt;. Open a PR back to the epic for human review.
+  [build guide](docs/REPO_BUILD_GUIDE.md). Branch from epic/phase-a using
+  phase-a/&lt;task-id&gt;-&lt;slug&gt;. Open a PR back to the epic for human review.
