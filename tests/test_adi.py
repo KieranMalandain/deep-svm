@@ -7,9 +7,9 @@ import json
 
 import numpy as np
 
+from deep_svm.adi import solve
 from deep_svm.audit import AuditSettings, audit_rows
 from deep_svm.config import ROOT, label_config
-from deep_svm.pde import pde
 from deep_svm.reference import FourierSettings, Point
 from deep_svm.schema import OUTPUTS, PHYSICAL_FIELDS
 
@@ -26,7 +26,7 @@ def test_promoted_solver_replays_recorded_p02_probe_solves() -> None:
     for axis in ("space", "time"):
         recorded = estimates[axis][0]
         space, steps, domain = recorded["settings"]
-        values = pde(point, space, steps, domain)
+        values = solve(point, space, steps, domain)
         for got, expected in zip(values, recorded["values"].values(), strict=True):
             assert abs(got - expected) <= 1e-10
 

@@ -1,7 +1,7 @@
 """Independent modified Craig–Sneyd ADI PDE, promoted unchanged from the P02 probe (A02).
 
 `scripts/probe_convergence.py` is never imported (REPO_BUILD_GUIDE §4.1), so the audit needs its
-own copy. The numerical recipe is identical; tests/test_pde.py replays a recorded P02 pilot solve
+own copy. The numerical recipe is identical; tests/test_adi.py replays a recorded P02 pilot solve
 to hold the two together. The PDE is slow, so it is used only on the stratified audit (Q-02).
 """
 
@@ -31,7 +31,7 @@ def derivatives(size: int, step: float, variance: bool = False) -> tuple[Any, An
     return first.tocsc() / step, second.tocsc() / step**2
 
 
-def pde(p: Point, space: list[float], steps: int, domain: list[float]) -> Values:
+def solve(p: Point, space: list[float], steps: int, domain: list[float]) -> Values:
     """Solve the physical log-spot/variance PDE; return u, Delta and KΓ at the query."""
     dx, dv = space
     xmax, vmax = domain

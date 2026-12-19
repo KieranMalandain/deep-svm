@@ -21,9 +21,9 @@ import polars as pl
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field
 
+from deep_svm.adi import solve
 from deep_svm.frozen import FrozenGrid
 from deep_svm.labels import STATUS_NAMES, LabelPolicy, label_arrays
-from deep_svm.pde import pde
 from deep_svm.reference import FourierSettings, Point
 from deep_svm.schema import OUTPUTS, PHYSICAL_FIELDS
 
@@ -153,9 +153,9 @@ def audit_rows(
         pde_final = np.full(3, np.nan)
         changes = {axis: np.full(3, np.nan) for axis in variants}
         try:
-            pde_final = np.array(pde(p, *final))
+            pde_final = np.array(solve(p, *final))
             for axis, level in variants.items():
-                changes[axis] = pde_final - np.array(pde(p, *level))
+                changes[axis] = pde_final - np.array(solve(p, *level))
         except (ArithmeticError, RuntimeError, ValueError) as exc:
             failure = f"PDE failed: {type(exc).__name__}: {exc}"
         agreement = pde_final - bulk.values[i]
