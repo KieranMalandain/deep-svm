@@ -1,60 +1,56 @@
-"""Orchestration: fetch -> transform -> write. The only place the order lives.
-
-This is the function `run.py` calls. It contains sequencing, not arithmetic:
-every number is computed in transforms.py and every byte is written by
-storage/writer.py, so both are testable without going through here.
-"""
+"""Coordinate public reference, frozen input and scorecard commands."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import Any
 
-from deep_svm import schema, transforms
-from deep_svm.config import Config
-from deep_svm.sources.base import Source
-from deep_svm.sources.demo import DemoSource
-from deep_svm.storage import writer
-from deep_svm.storage.backend import get_backend
-
-
-@dataclass(frozen=True)
-class RunReport:
-    """What happened. Returned so the CLI can print it and tests can assert it."""
-
-    rows_fetched: int
-    rows_in_store: int
-    table: str
-    target: str
-
-    def summary(self) -> str:
-        return (
-            f"fetched {self.rows_fetched} row(s); {self.table} now holds "
-            f"{self.rows_in_store} row(s) on target={self.target}"
-        )
+from deep_svm.config import ReferenceConfig, ScoreConfig, Target
+from deep_svm.frozen import load_validation
+from deep_svm.reference import engine_manifest, quantlib_price, reference_record
+from deep_svm.schema import conform_queries, conform_results, digest, read_rows
+from deep_svm.scorecard import scorecard
 
 
-def get_source(cfg: Config) -> Source:
-    """Resolve the --source flag to an adapter. Add new sources here only."""
-    if cfg.source == "demo":
-        return DemoSource(entities=cfg.entities)
-    raise ValueError(f"unhandled source {cfg.source!r}")
+def run_reference(cfg: ReferenceConfig) -> dict[str, Any]:
+    points = [point.model_dump() for point in cfg.points]
+    suite = {"split": "discovery", "recipe": "explicit Heston cases", "points": points}
+    suite_hash = digest(suite)
+    conform_queries([{**point, "suite_hash": suite_hash, "split": "discovery"} for point in points])
+    engine = engine_manifest(cfg.fourier, cfg.quantlib_order)
+    engine_hash = digest(engine)
+    records = []
+    checks = []
+    for point in cfg.points:
+        records.append(reference_record(point, suite_hash, "discovery", engine_hash, cfg.fourier))
+        method = "payoff" if point.tau == 0 else "black-scholes" if point.sigma == 0 else "quantlib"
+        check: dict[str, str | float | None] = {
+            "suite_hash": suite_hash,
+            "point_id": point.point_id,
+            "method": method,
+        }
+        try:
+            check.update(u=quantlib_price(point, cfg.quantlib_order), reason=None)
+        except (ArithmeticError, RuntimeError) as exc:
+            # QuantLib surfaces numerical failures as RuntimeError; keep the Fourier attempt.
+            check.update(u=None, reason=f"{method} failed: {exc}")
+        checks.append(check)
+    return {
+        "suite": suite,
+        "engine": engine,
+        "rows": conform_results(records).to_dicts(),
+        "price_checks": checks,
+    }
 
 
-def run(cfg: Config) -> RunReport:
-    source = get_source(cfg)
+def run_validation(cfg: Target) -> dict[str, Any]:
+    suite = load_validation(cfg.store, cfg.manifest)
+    return {"suite_hash": suite.suite_hash, "counts": suite.counts}
 
-    raw = source.fetch(cfg.start, cfg.end)
-    schema.validate(raw, schema.CANONICAL)
 
-    enriched = transforms.apply_all(raw)
-    enriched = schema.conform(enriched, schema.PUBLISHED)
-
-    backend = get_backend(cfg.target, cfg.targets)
-    total = writer.upsert(backend, cfg.table, enriched)
-
-    return RunReport(
-        rows_fetched=raw.height,
-        rows_in_store=total,
-        table=cfg.table,
-        target=backend.name,
-    )
+def run_score(cfg: ScoreConfig) -> dict[str, Any]:
+    result = scorecard(read_rows(cfg.reference), read_rows(cfg.predictions))
+    return {
+        "slices": result.slices.to_dicts(),
+        "signed_errors": result.signed_errors.to_dicts(),
+        "shape": result.shape.to_dicts(),
+    }

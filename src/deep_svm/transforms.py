@@ -1,38 +1,29 @@
-"""Pure frame -> frame derived columns. The only place derivation happens.
-
-Rules:
-  * Every function here is pure: no I/O, no config reads, no clock.
-  * Applied in ONE fixed order, by `apply_all`, called only from pipeline.py.
-  * Every tie-break and null rule gets a unit test (§7.1).
-"""
+"""Physical input derivations shared by the pricing and evaluation paths."""
 
 from __future__ import annotations
 
 import polars as pl
 
+# The paper box and strict Feller inequality are independent diagnostics (SPEC §2).
+PAPER_BOUNDS = {
+    "kappa": (0.5, 3.0),
+    "theta": (0.01, 0.20),
+    "sigma": (0.1, 1.0),
+    "rho": (-0.95, -0.05),
+    "r": (0.0, 0.08),
+    "x": (-2.0, 2.0),
+    "nu": (0.01, 0.40),
+    "tau": (0.0, 1.0),
+}
 
-def add_value_rank(df: pl.DataFrame) -> pl.DataFrame:
-    """Rank `value` descending within each (session_date, metric).
 
-    Ties take the MINIMUM rank ("min" method), so two equal values both get the
-    better rank and the next distinct value skips one. This is a decision, not a
-    default: record which convention the upstream model uses and test it, because
-    an off-by-one in tie handling is invisible in aggregate and wrong per row.
-    """
-    return df.with_columns(
-        pl.col("value")
-        .rank(method="min", descending=True)
-        .over(["session_date", "metric"])
-        .cast(pl.Int64)
-        .alias("value_rank")
+def derived_inputs() -> tuple[pl.Expr, ...]:
+    margin = 2 * pl.col("kappa") * pl.col("theta") - pl.col("sigma").pow(2)
+    return (
+        (pl.col("strike") * pl.col("x").exp()).alias("spot"),
+        margin.alias("feller_margin"),
+        pl.all_horizontal(
+            pl.col(name).is_between(lower, upper) for name, (lower, upper) in PAPER_BOUNDS.items()
+        ).alias("in_box"),
+        (margin > 0).alias("passes_feller"),
     )
-
-
-#: Fixed order. Appending is fine; reordering is a behaviour change.
-PIPELINE: tuple = (add_value_rank,)
-
-
-def apply_all(df: pl.DataFrame) -> pl.DataFrame:
-    for fn in PIPELINE:
-        df = fn(df)
-    return df

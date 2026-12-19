@@ -1,121 +1,223 @@
-"""The canonical schema. THE single source of truth (REPO_BUILD_GUIDE §1.1).
-
-Three names, and the distinction between them matters:
-
-  CANONICAL  what a SOURCE must produce. Parse/rename/type only.
-  DERIVED    what transforms.py adds on top.
-  PUBLISHED  CANONICAL + DERIVED. What is written to storage and what every
-             downstream consumer reads.
-
-Keeping them separate is what lets `validate()` be strict in both places: a
-source is checked against CANONICAL and cannot smuggle in a derived column, and
-the store is checked against PUBLISHED so a missing derivation is caught at the
-write, not by a consumer three repos away.
-
-Every source normalises *into* CANONICAL. Downstream code never branches on
-where a row came from. A field a source cannot supply arrives as a typed null,
-never as an absent column — an absent column turns a join into a silent
-truncation; a typed null does not.
-
-Changing this file changes the contract with every consumer. If a downstream
-repo reads your output, a change here is a BREAKING change: say so in the commit
-message and in docs/PROJECT_STATE.md.
-"""
+"""Physical query and engine-result contract, with keys independent of row order."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import hashlib
+import json
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
 import polars as pl
 
-# ---------------------------------------------------------------------------
-# Replace the columns below with the real ones. Keep the shape: ordered
-# mappings of name -> dtype, plus an explicit natural key.
-# ---------------------------------------------------------------------------
+from deep_svm.transforms import derived_inputs
 
-CANONICAL: dict[str, pl.DataType] = {
-    "session_date": pl.Date(),  # the business date the row describes
-    "entity": pl.Utf8(),  # product / region / client code
-    "metric": pl.Utf8(),  # which measurement this row carries
-    "value": pl.Float64(),  # the measurement itself
-    "provenance": pl.Utf8(),  # WHICH SOURCE produced this row. Never null.
-}
+KEY = ("suite_hash", "point_id")
+RESULT_KEY = (*KEY, "engine_hash")
+PHYSICAL_FIELDS = ("kappa", "theta", "sigma", "rho", "r", "x", "nu", "tau", "strike")
+OUTPUTS = ("u", "delta", "k_gamma")
+STATUSES = ("accepted", "unresolved", "undefined", "failed")
 
-DERIVED: dict[str, pl.DataType] = {
-    "value_rank": pl.Int64(),  # transforms.add_value_rank
-}
-
-PUBLISHED: dict[str, pl.DataType] = {**CANONICAL, **DERIVED}
-
-# The natural key. Idempotent writes upsert on exactly these columns (§7.1).
-# A null in any key column silently corrupts identity and produces rows that can
-# never be upserted over, so validate() rejects them.
-KEY: tuple[str, ...] = ("session_date", "entity", "metric")
-
-SCHEMA_VERSION = 1
-
-
-class SchemaError(ValueError):
-    """Raised when a frame does not conform. The message names the offenders."""
-
-
-def empty(columns: Mapping[str, pl.DataType] | None = None) -> pl.DataFrame:
-    """An empty frame with exactly the given shape (CANONICAL by default)."""
-    return pl.DataFrame(schema=dict(columns or CANONICAL))
+QUERY_SCHEMA = pl.Schema(
+    {
+        **dict.fromkeys((*KEY, "split", "case_id"), pl.String),
+        **dict.fromkeys(PHYSICAL_FIELDS, pl.Float64),
+        "spot": pl.Float64,
+        "feller_margin": pl.Float64,
+        "in_box": pl.Boolean,
+        "passes_feller": pl.Boolean,
+    }
+)
+RESULT_SCHEMA = pl.Schema(
+    {
+        **QUERY_SCHEMA,
+        "engine_hash": pl.String,
+        "provenance": pl.String,
+        **dict.fromkeys(OUTPUTS, pl.Float64),
+        **dict.fromkeys((f"{name}_status" for name in OUTPUTS), pl.String),
+        **dict.fromkeys((f"{name}_floor" for name in OUTPUTS), pl.Float64),
+        "reason": pl.String,
+    }
+)
+DERIVED = ("spot", "feller_margin", "in_box", "passes_feller")
+QUERY_INPUTS = (*KEY, "split", "case_id", *PHYSICAL_FIELDS)
+FrameInput = pl.DataFrame | Sequence[Mapping[str, Any]]
 
 
-def conform(df: pl.DataFrame, columns: Mapping[str, pl.DataType] | None = None) -> pl.DataFrame:
-    """Add missing columns as typed nulls, reject unknown ones, then order and cast.
+def digest(value: object) -> str:
+    """Use the canonical Phase 0 JSON encoding for reproducible manifest identities."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
-    Tolerant about containers, strict about values (§7.2): a column that is
-    absent becomes an explicit null column, but a value that is present and
-    uncastable raises rather than quietly becoming a null.
-    """
-    cols = dict(columns or CANONICAL)
-    missing = [c for c in cols if c not in df.columns]
-    out = df.with_columns([pl.lit(None, dtype=cols[c]).alias(c) for c in missing])
 
-    extra = [c for c in out.columns if c not in cols]
-    if extra:
-        raise SchemaError(
-            f"frame has columns not in the target schema: {sorted(extra)}. "
-            f"Either add them to the schema deliberately, or drop them in the source. "
-            f"Target columns: {list(cols)}"
+def public_path(path: Path) -> Path:
+    """Refuse sealed paths before any filesystem read, including symlink aliases."""
+    if any(part.casefold() == "sealed_inputs" for part in path.parts):
+        raise ValueError(f"sealed inputs are unavailable during Phase A: {path}")
+    resolved = path.resolve()
+    if any(part.casefold() == "sealed_inputs" for part in resolved.parts):
+        raise ValueError(f"sealed inputs are unavailable during Phase A: {path}")
+    return resolved
+
+
+def read_rows(path: Path) -> FrameInput:
+    """Read a JSON row array or a manifest wrapper with an explicit rows field."""
+    payload: Any = json.loads(public_path(path).read_text(encoding="utf-8-sig"))
+    rows = payload.get("rows") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError(f"{path}: expected a JSON array of rows")
+    return rows
+
+
+def _parse(
+    records: FrameInput,
+    required: Sequence[str],
+    schema: pl.Schema,
+) -> pl.DataFrame:
+    frame = (
+        records
+        if isinstance(records, pl.DataFrame)
+        else pl.from_dicts(records, infer_schema_length=None)
+    )
+    headers = [re.sub(r"\s+", "_", name.strip().lower()) for name in frame.columns]
+    if len(set(headers)) != len(headers):
+        raise ValueError("column names collide after header normalization")
+    frame = frame.rename(dict(zip(frame.columns, headers, strict=True)))
+    missing = sorted(set(required) - set(frame.columns))
+    if missing:
+        raise ValueError(f"missing required columns {missing}")
+    # Blank container rows are harmless. Partially present rows still require complete keys.
+    frame = frame.filter(
+        pl.any_horizontal(
+            ~pl.col(name).is_null()
+            & (
+                (pl.col(name).str.strip_chars() != "").fill_null(False)
+                if dtype == pl.String
+                else pl.lit(True)
+            )
+            for name, dtype in frame.schema.items()
         )
-    return out.select([pl.col(c).cast(cols[c], strict=True) for c in cols])
+    )
+    for name, dtype in schema.items():
+        actual = frame.schema.get(name, pl.Null)
+        if dtype == pl.Float64:
+            if actual not in (pl.String, pl.Null) and not actual.is_numeric():
+                raise ValueError(f"{name}: expected a number or numeric string, found {actual}")
+        elif actual not in (dtype, pl.Null):
+            raise ValueError(f"{name}: expected {dtype}, found {actual}")
+
+    # Nonempty invalid numbers raise with the column and offending values from Polars.
+    return frame.with_columns(
+        pl.col(name).str.strip_chars().cast(dtype)
+        if dtype == pl.Float64 and frame.schema[name] == pl.String
+        else pl.col(name).cast(dtype)
+        for name, dtype in schema.items()
+        if name in frame.columns
+    )
 
 
-def validate(df: pl.DataFrame, columns: Mapping[str, pl.DataType] | None = None) -> pl.DataFrame:
-    """Assert the invariants a consumer may rely on. Returns df unchanged.
+def _reject(frame: pl.DataFrame, invalid: pl.Expr, description: str) -> None:
+    bad = frame.filter(invalid.fill_null(True)).select(*KEY).head(5)
+    if not bad.is_empty():
+        raise ValueError(f"{description}: {bad.rows()}")
 
-    Fails loudly, at the boundary, with the data in the message (§1.4).
-    """
-    cols = dict(columns or PUBLISHED)
 
-    if list(df.columns) != list(cols):
-        raise SchemaError(
-            f"column set/order mismatch.\n  expected: {list(cols)}\n  got:      {list(df.columns)}"
+def _require_identity(frame: pl.DataFrame, names: Sequence[str], key: tuple[str, ...]) -> None:
+    _reject(
+        frame,
+        pl.any_horizontal(pl.col(name).str.strip_chars() == "" for name in names)
+        | pl.any_horizontal(pl.col(name).is_null() for name in names),
+        f"missing or blank identity field in {tuple(names)}",
+    )
+    _reject(frame, pl.struct(*key).is_duplicated(), f"duplicate key {key}")
+
+
+def _physical(frame: pl.DataFrame) -> pl.DataFrame:
+    _reject(
+        frame,
+        pl.col("split").str.to_lowercase() == "sealed_inputs",
+        "sealed inputs are unavailable during Phase A",
+    )
+    outside_domain = (
+        (pl.col("kappa") <= 0)
+        | (pl.col("theta") <= 0)
+        | (pl.col("sigma") < 0)
+        | (pl.col("rho").abs() >= 1)
+        | (pl.col("r") < 0)
+        | (pl.col("nu") <= 0)
+        | (pl.col("tau") < 0)
+        | (pl.col("strike") <= 0)
+    )
+    _reject(
+        frame,
+        outside_domain | ~pl.all_horizontal(pl.col(name).is_finite() for name in PHYSICAL_FIELDS),
+        "null, nonfinite or invalid physical coordinates",
+    )
+    # Check supplied derivations before replacing them. A remapped or clipped query must fail.
+    supplied = {f"_supplied_{name}": name for name in DERIVED if name in frame.columns}
+    frame = frame.with_columns(pl.col(name).alias(alias) for alias, name in supplied.items())
+    frame = frame.with_columns(derived_inputs())
+    _reject(
+        frame,
+        ~pl.col("spot").is_finite() | (pl.col("spot") <= 0) | ~pl.col("feller_margin").is_finite(),
+        "nonfinite or nonpositive derived spot or nonfinite Feller margin",
+    )
+    for alias, name in supplied.items():
+        previous, actual = pl.col(alias), pl.col(name)
+        mismatch = previous != actual
+        if name == "spot":
+            # A native exp implementation may differ from the fixture by a final bit.
+            mismatch = (previous - actual).abs() > actual * 1e-15
+        _reject(frame, previous.is_null() | mismatch, f"inconsistent derived {name}")
+    return frame.drop(*supplied)
+
+
+def conform_queries(records: FrameInput) -> pl.DataFrame:
+    """Cast physical queries and enforce one row per suite and point ID."""
+    frame = _parse(records, QUERY_INPUTS, QUERY_SCHEMA)
+    _require_identity(frame, QUERY_INPUTS[:4], KEY)
+    return _physical(frame).select(*QUERY_SCHEMA)
+
+
+def conform_results(records: FrameInput) -> pl.DataFrame:
+    """Retain every attempted result with checked per-output status and typed nulls."""
+    statuses = tuple(f"{name}_status" for name in OUTPUTS)
+    required = (*QUERY_INPUTS, "engine_hash", "provenance", *statuses)
+    frame = _parse(records, required, RESULT_SCHEMA)
+    _require_identity(frame, (*QUERY_INPUTS[:4], "engine_hash", "provenance"), RESULT_KEY)
+    frame = _physical(frame)
+    if frame.select(*KEY).is_duplicated().any():
+        queries = frame.select(*QUERY_INPUTS).unique()
+        _reject(
+            queries, pl.struct(*KEY).is_duplicated(), "conflicting physical query across engines"
         )
-
-    for col in KEY:
-        n_null = int(df[col].null_count())
-        if n_null:
-            raise SchemaError(f"{n_null} null(s) in key column {col!r}; keys must be complete")
-
-    n_dupe = df.height - df.unique(subset=list(KEY)).height
-    if n_dupe:
-        dupes = (
-            df.group_by(list(KEY))
-            .len()
-            .filter(pl.col("len") > 1)
-            .sort(list(KEY))
-            .head(5)
-            .to_dicts()
+    frame = frame.with_columns(
+        pl.lit(None, dtype=dtype).alias(name)
+        for name, dtype in RESULT_SCHEMA.items()
+        if name not in frame.columns and name not in DERIVED
+    )
+    for name in OUTPUTS:
+        value, status, floor = (pl.col(col) for col in (name, f"{name}_status", f"{name}_floor"))
+        has_value = status.is_in(["accepted", "unresolved"])
+        accepted = status == "accepted"
+        kink = (pl.col("x") == 0) & (pl.col("tau") == 0) & pl.lit(name != "u")
+        _reject(
+            frame,
+            ~status.is_in(STATUSES)
+            | (has_value & ~value.is_finite().fill_null(False))
+            | (~has_value & value.is_not_null())
+            | (accepted & (~floor.is_finite().fill_null(False) | (floor < 0).fill_null(False)))
+            | (~accepted & floor.is_not_null())
+            | ((status == "undefined") != kink)
+            | (~accepted & (pl.col("reason").str.strip_chars() == "").fill_null(True)),
+            f"invalid {name} value, status, floor or reason",
         )
-        raise SchemaError(f"{n_dupe} duplicate row(s) on key {KEY}; first few: {dupes}")
+    return frame.select(*RESULT_SCHEMA)
 
-    n_prov = int(df["provenance"].null_count())
-    if n_prov:
-        raise SchemaError(f"{n_prov} row(s) with null provenance; every row must name its source")
 
-    return df
+def conform_predictions(records: FrameInput) -> pl.DataFrame:
+    """Preserve nulls and nonfinite outputs until eligibility is known."""
+    schema = pl.Schema({**QUERY_SCHEMA, **dict.fromkeys(OUTPUTS, pl.Float64)})
+    frame = _parse(records, (*QUERY_INPUTS, *OUTPUTS), schema)
+    _require_identity(frame, QUERY_INPUTS[:4], KEY)
+    return _physical(frame).select(*schema)
