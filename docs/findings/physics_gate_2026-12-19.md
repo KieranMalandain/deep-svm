@@ -109,7 +109,7 @@ the same for R and B because rejection depends only on the branch columns.
 | Gradients depend on batching | Chunk sizes 1…1000 agree with the full batch at rtol 1e−10 (`backward=True` and graph modes both). |
 | Eq. 14 (R) clusters at the strike as the report's prose says | Measured density at x=0 is 0.1248, half of uniform (0.25) and 5.8× below its edge density 0.7191. The formula, not the prose, is what R implements. |
 | B has coverage gaps near ±2 | Support is the full [−2, 2]; edge-bin mass 0.022 matches the exact 0.02197. |
-| Strict Feller rejection removes about half of draws | Acceptance 0.5179 (and 0.5178–0.5182 on three other seeds at 2¹⁶ draws), within the P03 range 0.5049–0.5246. Not ~50 % of the Table I box by design: it is a measured joint-law fact. |
+| Strict Feller rejection removes about half of draws | Acceptance is 0.5179 here and 0.5179–0.5182 for three Sobol seeds at 2¹⁶ proposals, inside the P03 range 0.5049–0.5246. It is a measured property of the joint (κ,θ,σ) box, not a tunable. |
 | The payoff alone satisfies the PDE across the strike | N[payoff] = r for x>0 (not 0), tested; only the zero branch for x<0 satisfies it, so a small residual away from the strike does not certify a correct price (plan A1). |
 
 ## The fix
