@@ -19,9 +19,10 @@ from typing import Any
 
 import numpy as np
 import polars as pl
+from polars.exceptions import PolarsError
 
-from deep_svm.audit import STRATA, AuditSettings, Target, audit_rows, select_targets
-from deep_svm.config import LabelRun
+from deep_svm.audit import STRATA, Target, audit_rows, select_targets
+from deep_svm.config import AuditSettings, LabelPolicy, LabelRun
 from deep_svm.frozen import (
     DIAGNOSTIC_GRIDS,
     VALIDATION_GRIDS,
@@ -31,7 +32,7 @@ from deep_svm.frozen import (
 )
 from deep_svm.labels import (
     STATUS_NAMES,
-    LabelPolicy,
+    AuditEvidence,
     file_sha256,
     label_engine,
     label_frame,
@@ -63,8 +64,7 @@ class Context:
     fourier: FourierSettings
     order: int
     policy: LabelPolicy
-    overrides: dict[str, dict[str, str]]
-    floor_raises: dict[str, dict[str, float]]
+    audit: AuditEvidence | None
 
 
 @cache
@@ -75,20 +75,20 @@ def load_grid(store: Path, manifest: Path, name: str) -> FrozenGrid:
     return load_diagnostic(store, name, manifest)
 
 
-def _context(
-    run: LabelRun,
-    overrides: dict[str, dict[str, str]],
-    floor_raises: dict[str, dict[str, float]] | None = None,
-) -> Context:
+def _context(run: LabelRun, audit: AuditEvidence | None = None) -> Context:
     return Context(
         run.target.store,
         run.target.manifest,
         run.fourier,
         run.order,
         run.labels,
-        overrides,
-        floor_raises or {},
+        audit,
     )
+
+
+def expected_engine_hash(context: Context) -> str:
+    audit = context.audit.meta if context.audit else None
+    return digest(label_engine(context.fourier, context.order, context.policy, audit))
 
 
 def plan_jobs(run: LabelRun, out: Path, grids: Iterable[str] = ALL_GRIDS) -> list[Job]:
@@ -103,21 +103,30 @@ def plan_jobs(run: LabelRun, out: Path, grids: Iterable[str] = ALL_GRIDS) -> lis
     return jobs
 
 
+def _stored_column(path: Path, column: str) -> str | None:
+    try:
+        return pl.read_parquet(path, columns=[column])[column][0]
+    except (OSError, PolarsError, IndexError):
+        return None
+
+
+def _stored_engine(path: Path) -> str | None:
+    return _stored_column(path, "engine_hash")
+
+
 def label_job(job: Job, context: Context) -> dict[str, Any]:
-    """Worker entry point. Resumes by skipping a chunk whose file already exists."""
+    """Worker entry point. A finished chunk is reused only if its engine hash is current.
+
+    A chunk made by different code, budgets or audit evidence would carry other statuses and audit
+    columns, so reuse after any change would publish a stale label under a new manifest.
+    """
     started = time.perf_counter()
-    if job.path.exists():
+    expected = expected_engine_hash(context)
+    if job.path.exists() and _stored_engine(job.path) == expected:
         return {"path": str(job.path), "skipped": True, "seconds": 0.0}
     grid = load_grid(context.store, context.manifest, job.grid)
     queries = grid.queries(range(job.start, job.stop))
-    frame = label_frame(
-        queries,
-        context.fourier,
-        context.order,
-        context.policy,
-        context.overrides,
-        context.floor_raises,
-    )
+    frame = label_frame(queries, context.fourier, context.order, context.policy, context.audit)
     sha = write_atomic(frame, job.path)
     return {
         "path": str(job.path),
@@ -143,46 +152,17 @@ def _run_jobs(run: LabelRun, jobs: list[Job], context: Context) -> list[dict[str
     return results
 
 
-def overrides_from_audit(audit: pl.DataFrame, policy: LabelPolicy) -> dict[str, dict[str, str]]:
-    """Audit verdicts that demote a bulk label. The reason keeps the failing evidence."""
-    result: dict[str, dict[str, str]] = {}
-    for row in audit.iter_rows(named=True):
-        for o, name in enumerate(OUTPUTS):
-            status = row[f"audit_status_{name}"]
-            if status == "accepted":
-                continue
-            parts = [
-                f"{axis} {row[f'pde_{axis}_{name}']:.3e}"
-                for axis in ("space", "time", "domain", "agreement")
-                if row[f"pde_{axis}_{name}"] is not None and abs(row[f"pde_{axis}_{name}"]) > 0
-            ]
-            reason = (
-                f"PDE audit {status}: "
-                + ", ".join(parts)
-                + f" against budget {policy.pde_tolerances[o]:.1e}"
-                if row["pde_failure"] is None
-                else f"PDE audit failed: {row['pde_failure']}"
-            )
-            result.setdefault(row["point_id"], {})[name] = reason
-    return result
-
-
-def floors_from_audit(audit: pl.DataFrame) -> dict[str, dict[str, float]]:
-    """Per-point empirical floors of rows whose full P02 evidence passed."""
-    result: dict[str, dict[str, float]] = {}
-    for row in audit.iter_rows(named=True):
-        for name in OUTPUTS:
-            floor = row[f"audit_floor_{name}"]
-            if row[f"audit_status_{name}"] == "accepted" and floor is not None:
-                result.setdefault(row["point_id"], {})[name] = floor
-    return result
-
-
 def audit_context(run: LabelRun) -> Context:
+    """Bind the audit outputs into the engine identity, or none if no audit exists."""
     audit = load_audit(run.store)
     if audit is None:
-        return _context(run, {})
-    return _context(run, overrides_from_audit(audit, run.labels), floors_from_audit(audit))
+        return _context(run)
+    files = [
+        {"path": p.name, "sha256": file_sha256(p)}
+        for p in sorted((run.store / "audit").glob("chunk_*.parquet"))
+    ]
+    meta = {"settings": run.labels.audit.model_dump(), "outputs": digest(files)}
+    return _context(run, AuditEvidence(audit, meta))
 
 
 def load_audit(store: Path) -> pl.DataFrame | None:
@@ -202,7 +182,7 @@ def run_pilot(run: LabelRun, vectors: int) -> dict[str, Any]:
             for v in range(0, grid.points.shape[0], step)[:vectors]
         ]
     started = time.perf_counter()
-    context = _context(run, {})
+    context = _context(run)
     results = _run_jobs(run, jobs, context)
     wall = time.perf_counter() - started
     rows = sum(r.get("rows", 0) for r in results)
@@ -234,8 +214,8 @@ def run_bulk(run: LabelRun) -> dict[str, Any]:
         "chunks": len(jobs),
         "skipped": sum(r["skipped"] for r in results),
         "rows": sum(r.get("rows", 0) for r in results),
-        "audit_demotions": sum(len(v) for v in context.overrides.values()),
-        "audit_floor_updates": sum(len(v) for v in context.floor_raises.values()),
+        "audited_rows": context.audit.frame.height if context.audit else 0,
+        "engine_hash": expected_engine_hash(context),
         "wall_seconds": time.perf_counter() - started,
     }
     _append_log(run.store, {"event": "bulk", **report})
@@ -250,7 +230,11 @@ class AuditJob:
 
 def audit_job(job: AuditJob, context: Context, settings: AuditSettings) -> dict[str, Any]:
     started = time.perf_counter()
-    if job.path.exists():
+    expected = digest(
+        label_engine(context.fourier, context.order, context.policy, settings.model_dump())
+        | {"targets": [t.point_id for t in job.targets]}
+    )
+    if job.path.exists() and _stored_column(job.path, "audit_engine") == expected:
         return {"path": str(job.path), "skipped": True, "seconds": 0.0}
     points = []
     for target in job.targets:
@@ -266,6 +250,7 @@ def audit_job(job: AuditJob, context: Context, settings: AuditSettings) -> dict[
     ).with_columns(
         pl.Series("grid", [t.grid for t in job.targets]),
         pl.Series("strata", ["|".join(t.strata) for t in job.targets]),
+        pl.lit(expected).alias("audit_engine"),
     )
     write_atomic(frame, job.path)
     return {
@@ -291,7 +276,7 @@ def run_audit(run: LabelRun, limit: int | None = None) -> dict[str, Any]:
         AuditJob(out / f"chunk_{k:04d}.parquet", targets[i : i + size])
         for k, i in enumerate(range(0, len(targets), size))
     ]
-    context = _context(run, {})
+    context = _context(run)
     results = []
     with ProcessPoolExecutor(max_workers=run.labels.workers) as pool:
         for result in pool.map(audit_job, jobs, [context] * len(jobs), [settings] * len(jobs)):
@@ -326,6 +311,7 @@ def reconcile(run: LabelRun) -> dict[str, Any]:
     """Every requested key appears exactly once, unchanged, with exactly one status per output."""
     report: dict[str, Any] = {}
     masks = slice_masks()
+    current = expected_engine_hash(audit_context(run))
     for name in ALL_GRIDS:
         grid = load_grid(run.target.store, run.target.manifest, name)
         labels = read_grid_labels(run.store, name)
@@ -352,12 +338,53 @@ def reconcile(run: LabelRun) -> dict[str, Any]:
             "reconciled": reconciled
             and identity
             and coordinates_equal
-            and labels.height == expected,
+            and labels.height == expected
+            and labels["engine_hash"].unique().to_list() == [current],
+            "engine_is_current": labels["engine_hash"].unique().to_list() == [current],
             "slices": per_slice,
             "engine_hashes": sorted(labels["engine_hash"].unique().to_list()),
             "suite_hash": labels["suite_hash"][0],
         }
     return report
+
+
+NEAR_MONEY = 0.2
+
+
+def _richardson(audit: pl.DataFrame, policy: LabelPolicy) -> dict[str, Any]:
+    """Does a second-order extrapolation of the PDE space change land on the Fourier value?
+
+    Final and previous space levels differ by `pde_space` (final − previous) and the mesh halves,
+    so for second-order convergence the extrapolated PDE is final + space/3. Its distance to the
+    Fourier value is agreement + space/3 (agreement is final − Fourier).
+    """
+    result: dict[str, Any] = {}
+    for o, name in enumerate(OUTPUTS):
+        tolerance = policy.pde_tolerances[o]
+        change = audit[f"pde_space_{name}"].to_numpy()
+        agreement = audit[f"pde_agreement_{name}"].to_numpy()
+        worst = np.max(
+            np.abs(
+                np.stack(
+                    [audit[f"pde_{axis}_{name}"].to_numpy() for axis in ("space", "time", "domain")]
+                    + [agreement]
+                )
+            ),
+            axis=0,
+        )
+        extrapolated = np.abs(agreement + change / 3)
+        exceeded = worst > tolerance
+        usable = np.isfinite(extrapolated) & (np.abs(agreement) > 0)
+        ratio = np.abs(change[usable & exceeded] / agreement[usable & exceeded])
+        result[name] = {
+            "pde_budget_exceeded": int(exceeded.sum()),
+            "extrapolated_within_budget": int((exceeded & (extrapolated <= tolerance)).sum()),
+            "median_space_over_agreement": float(np.median(ratio)) if len(ratio) else None,
+            "audited": int(np.isfinite(extrapolated).sum()),
+            "final_pde_within_budget": int((worst <= tolerance).sum()),
+            "extrapolated_all_within_budget": int((extrapolated <= tolerance).sum()),
+        }
+    return result
 
 
 def audit_summary(run: LabelRun) -> dict[str, Any]:
@@ -368,44 +395,50 @@ def audit_summary(run: LabelRun) -> dict[str, Any]:
     summary: dict[str, Any] = {
         "points": audit.height,
         "targets_per_stratum_requested": run.labels.audit.counts,
+        "near_money_abs_x": NEAR_MONEY,
+        "richardson": _richardson(audit, run.labels),
         "strata": {},
     }
     for stratum in STRATA:
-        subset = audit.filter(pl.col("strata").str.split("|").list.contains(stratum))
-        entry: dict[str, Any] = {"points": subset.height, "outputs": {}}
-        for o, name in enumerate(OUTPUTS):
-            worst = max(
-                (
-                    subset.select(pl.col(f"pde_{axis}_{name}").abs().max()).item() or 0.0
-                    for axis in ("space", "time", "domain", "agreement")
-                ),
-                default=0.0,
-            )
-            accepted = subset.filter(pl.col(f"audit_status_{name}") == "accepted")
-            entry["outputs"][name] = {
-                "audit": {
-                    s: int((subset[f"audit_status_{name}"] == s).sum()) for s in STATUS_NAMES
-                },
-                "bulk": {s: int((subset[f"bulk_status_{name}"] == s).sum()) for s in STATUS_NAMES},
-                "bulk_accepted_but_audit_not": int(
+        in_stratum = audit.filter(pl.col("strata").str.split("|").list.contains(stratum))
+        regions = {
+            "all": in_stratum,
+            "near": in_stratum.filter(pl.col("x").abs() <= NEAR_MONEY),
+            "far": in_stratum.filter(pl.col("x").abs() > NEAR_MONEY),
+        }
+        entry: dict[str, Any] = {}
+        for region, subset in regions.items():
+            outputs: dict[str, Any] = {}
+            for o, name in enumerate(OUTPUTS):
+                worst = max(
                     (
-                        (subset[f"bulk_status_{name}"] == "accepted")
-                        & (subset[f"audit_status_{name}"] != "accepted")
-                    ).sum()
-                ),
-                "audit_accepted_but_bulk_not": int(
-                    (
-                        (subset[f"bulk_status_{name}"] != "accepted")
-                        & (subset[f"audit_status_{name}"] == "accepted")
-                    ).sum()
-                ),
-                "max_pde_discrepancy": worst,
-                "max_audit_floor": accepted[f"audit_floor_{name}"].max()
-                if accepted.height
-                else None,
-                "floors_above_p02_floor": int((accepted[f"audit_floor_{name}"] > floors[o]).sum()),
-                "p02_floor": floors[o],
-            }
+                        subset.select(pl.col(f"pde_{axis}_{name}").abs().max()).item() or 0.0
+                        for axis in ("space", "time", "domain", "agreement")
+                    ),
+                    default=0.0,
+                )
+                accepted = subset.filter(pl.col(f"audit_status_{name}") == "accepted")
+                bulk_ok = subset[f"bulk_status_{name}"] == "accepted"
+                audit_ok = subset[f"audit_status_{name}"] == "accepted"
+                outputs[name] = {
+                    "audit": {
+                        s: int((subset[f"audit_status_{name}"] == s).sum()) for s in STATUS_NAMES
+                    },
+                    "bulk": {
+                        s: int((subset[f"bulk_status_{name}"] == s).sum()) for s in STATUS_NAMES
+                    },
+                    "bulk_accepted_but_audit_not": int((bulk_ok & ~audit_ok).sum()),
+                    "audit_accepted_but_bulk_not": int((~bulk_ok & audit_ok).sum()),
+                    "max_pde_discrepancy": worst,
+                    "max_audit_floor": accepted[f"audit_floor_{name}"].max()
+                    if accepted.height
+                    else None,
+                    "floors_above_p02_floor": int(
+                        (accepted[f"audit_floor_{name}"] > floors[o]).sum()
+                    ),
+                    "p02_floor": floors[o],
+                }
+            entry[region] = {"points": subset.height, "outputs": outputs}
         summary["strata"][stratum] = entry
     return summary
 
@@ -447,7 +480,7 @@ def write_manifest(run: LabelRun, summary_path: Path) -> dict[str, Any]:
         "task": "A02",
         "policy": run.labels.model_dump(include=set(LabelPolicy.model_fields)),
         "audit_settings": run.labels.audit.model_dump(),
-        "engine": digest(label_engine(run.fourier, run.order, run.labels)),
+        "engine": expected_engine_hash(audit_context(run)),
         "files": files,
         "manifest_sha256": digest(files),
         "reconciliation": reconciliation,

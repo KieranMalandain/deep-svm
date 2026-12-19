@@ -19,11 +19,11 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict, Field
 
 from deep_svm.adi import solve
+from deep_svm.config import AuditSettings, LabelPolicy
 from deep_svm.frozen import FrozenGrid
-from deep_svm.labels import STATUS_NAMES, LabelPolicy, label_arrays
+from deep_svm.labels import STATUS_NAMES, label_arrays
 from deep_svm.reference import FourierSettings, Point
 from deep_svm.schema import OUTPUTS, PHYSICAL_FIELDS
 
@@ -38,21 +38,6 @@ STRATA = (
     "dense_atm",
     "feller_failing",
 )
-
-
-class AuditSettings(BaseModel):
-    """Selection seed, per-stratum sizes and the final two levels of each P02 PDE sweep."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    seed: int
-    counts: dict[str, int]
-    space: tuple[tuple[float, float], tuple[float, float]]
-    steps: tuple[int, int]
-    domain: tuple[tuple[float, float], tuple[float, float]]
-    chunk_points: int = Field(gt=0)
-    # The previous domain level bounds the audit. Queries must lie strictly inside it.
-    max_abs_x: float = Field(gt=0)
 
 
 @dataclass(frozen=True)
@@ -75,13 +60,14 @@ def _pools(
     if grid != "headline":
         return {"feller_failing": eligible & feller_fail}
     return {
-        # The P02 ordinary windows (evaluation.yaml reference_windows), all input-only.
+        # nu and tau windows and the |x| range (x in {-0.2, 0, 0.2}) of config/evaluation.yaml's
+        # `ordinary` reference window, selected on inputs only.
         "ordinary": eligible
         & (nu >= 0.05)
         & (nu <= 0.14)
         & (tau >= 0.20)
         & (tau <= 0.65)
-        & (np.abs(x) <= 0.25),
+        & (np.abs(x) <= 0.20),
         "atm": eligible & (np.abs(x) <= 0.05),
         "wings": eligible & (np.abs(x) > 0.05),
         "short_maturity": eligible & (tau <= 0.05),
@@ -159,7 +145,11 @@ def audit_rows(
         except (ArithmeticError, RuntimeError, ValueError) as exc:
             failure = f"PDE failed: {type(exc).__name__}: {exc}"
         agreement = pde_final - bulk.values[i]
-        record: dict[str, object] = {"point_id": point_ids[i], "pde_failure": failure}
+        record: dict[str, object] = {
+            "point_id": point_ids[i],
+            "x": float(raw[_COL["x"]]),
+            "pde_failure": failure,
+        }
         for o, name in enumerate(OUTPUTS):
             tolerance = policy.pde_tolerances[o]
             signed = [changes[a][o] for a in variants] + [agreement[o]]

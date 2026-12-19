@@ -4,15 +4,18 @@ The status rule here is derived only from the documented P02 evidence
 (docs/findings/convergence_2026-12-18.md) and Q-02. It is a per-row test, never a fit:
 
 * An output is `accepted` only if every cheap P02 check passes at its frozen budget, the value
-  shape is valid, no P02-unresolved regime gate applies, and any PDE audit of the row agrees.
-  Its floor is the P02 ordinary provisional floor (the largest empirical floor over the four
-  ordinary confirmation cases). Q-02 accepts those floors until they are revisited before Phase D.
+  shape is valid and no P02-unresolved regime gate applies. Its floor is the P02 ordinary
+  provisional floor (the largest empirical floor over the four ordinary confirmation cases);
+  `u` at tau <= 0.05 uses the larger P02 confirm-short floor. Q-02 accepts those floors until they
+  are revisited before Phase D.
 * A failed budget or a regime gate leaves the finite raw estimate `unresolved` with a null floor.
 * Nonfinite or crashed engines are `failed` with a typed null and a reason.
 * Expiry-strike Delta and KΓ are `undefined`.
 
 The PDE is the expensive P02 evidence. Q-02 decouples it from bulk labeling, so the PDE runs only
-on the stratified audit (`audit.py`). The bulk rule repeats every other P02 comparison.
+on the stratified audit (`audit.py`). The bulk rule repeats every other P02 comparison and is
+applied identically to every row: a published status or floor never depends on whether the row was
+sampled. Audit verdicts are published only in separate `audit_*` columns.
 """
 
 from __future__ import annotations
@@ -27,9 +30,9 @@ from typing import Any
 import numpy as np
 import polars as pl
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict, Field
 
 from deep_svm.batch import fourier_batch, quantlib_evidence
+from deep_svm.config import LabelPolicy
 from deep_svm.reference import FourierSettings, engine_manifest
 from deep_svm.schema import OUTPUTS, PHYSICAL_FIELDS, conform_results, digest
 
@@ -41,27 +44,6 @@ EVIDENCE_COLUMNS = tuple(
     for prefix in ("check_ratio", "quantlib_diff", "cheap_checks_pass")
     for name in OUTPUTS
 )
-
-
-class LabelPolicy(BaseModel):
-    """Frozen P02 budgets and floors. Nothing here is tuned on the validation split."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
-
-    coarse_cutoff: int = Field(gt=0)
-    coarse_nodes: int = Field(gt=0)
-    coarse_order: int = Field(ge=1, le=192)
-    bump_fractions: tuple[float, float]
-    price_tolerance: float = Field(gt=0)
-    controls_tolerance: float = Field(gt=0)
-    greek_tolerances: tuple[float, float]
-    pde_tolerances: tuple[float, float, float]
-    floors: tuple[float, float, float]
-    short_tau: float = Field(gt=0)
-
-    @property
-    def tolerances(self) -> tuple[float, float, float]:
-        return (self.price_tolerance, *self.greek_tolerances)
 
 
 @dataclass(frozen=True)
@@ -109,17 +91,8 @@ def label_arrays(
     fourier: FourierSettings,
     order: int,
     policy: LabelPolicy,
-    overrides: Mapping[int, Mapping[str, str]] | None = None,
-    floor_raises: Mapping[int, Mapping[str, float]] | None = None,
 ) -> LabelArrays:
-    """Evaluate every non-PDE P02 comparison and apply the status rule to each row.
-
-    ``overrides`` maps a row index to ``{output: reason}`` for rows whose PDE audit failed. An
-    accepted output with an override is demoted to `unresolved`. The audit never promotes.
-    ``floor_raises`` maps a row index to ``{output: floor}`` from a passed audit. Following the P02
-    rule (the floor is the largest observed discrepancy) an audited row never reports a floor
-    below the provisional one, so the larger of the two is kept.
-    """
+    """Evaluate every non-PDE P02 comparison and apply the status rule to each row."""
     n = len(points)
     tau, sigma, x = (points[:, _COL[name]] for name in ("tau", "sigma", "x"))
     r, strike = (points[:, _COL[name]] for name in ("r", "strike"))
@@ -252,20 +225,15 @@ def label_arrays(
                 f"{name}: P02 left this regime unresolved ({regime}); no audit evidence promotes it"
             )
         status[gate & (status[:, o] == ACCEPTED), o] = UNRESOLVED
-        for i, per_output in (overrides or {}).items():
-            if name in per_output and status[i, o] == ACCEPTED:
-                status[i, o] = UNRESOLVED
-                reasons[i].append(f"{name}: {per_output[name]}")
 
     floors[status == ACCEPTED] = np.broadcast_to(np.asarray(policy.floors), (n, 3))[
         status == ACCEPTED
     ]
 
-    for i, per_output in (floor_raises or {}).items():
-        for name, value in per_output.items():
-            o = OUTPUTS.index(name)
-            if status[i, o] == ACCEPTED:
-                floors[i, o] = max(floors[i, o], value)
+    # P02's confirm-short case accepted u with a larger floor than the ordinary cases. Using that
+    # documented number for tau <= 0.05 keeps the Q-02 constants from understating short-maturity u.
+    short_u = short & (status[:, 0] == ACCEPTED)
+    floors[short_u, 0] = np.maximum(floors[short_u, 0], policy.short_u_floor)
 
     # Exact payoff rows. The kink strike has undefined derivatives and defined price.
     status[expiry] = ACCEPTED
@@ -297,11 +265,29 @@ def label_arrays(
     )
 
 
-def label_engine(fourier: FourierSettings, order: int, policy: LabelPolicy) -> dict[str, Any]:
-    """Engine identity for the result key. It binds code, budgets and dependency versions."""
+@dataclass(frozen=True)
+class AuditEvidence:
+    """Audit verdicts published beside, never inside, the bulk status and floor columns."""
+
+    frame: pl.DataFrame
+    meta: dict[str, Any]
+
+
+def label_engine(
+    fourier: FourierSettings,
+    order: int,
+    policy: LabelPolicy,
+    audit: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Identity of everything that determines a published row.
+
+    That is the engines and rule (batch, labels), the code that selects, audits and writes
+    (audit, adi, labeling), and the audit settings plus a digest of the audit outputs, because the
+    published `audit_*` columns come from them. `audit` is `{"settings": ..., "outputs": digest}`.
+    """
     sources = {
         name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-        for name in ("batch.py", "labels.py")
+        for name in ("batch.py", "labels.py", "labeling.py", "audit.py", "adi.py")
     }
     return {
         **engine_manifest(fourier, order),
@@ -309,6 +295,7 @@ def label_engine(fourier: FourierSettings, order: int, policy: LabelPolicy) -> d
         # Only the rule bears on results; run settings such as workers or paths must not.
         "policy": policy.model_dump(include=set(LabelPolicy.model_fields)),
         "sources": sources,
+        "audit": audit,
     }
 
 
@@ -317,19 +304,12 @@ def label_frame(
     fourier: FourierSettings,
     order: int,
     policy: LabelPolicy,
-    overrides: Mapping[str, Mapping[str, str]] | None = None,
-    floor_raises: Mapping[str, Mapping[str, float]] | None = None,
+    audit: AuditEvidence | None = None,
 ) -> pl.DataFrame:
-    """Label a query frame and return RESULT_SCHEMA columns plus the evidence columns."""
+    """Label a query frame and return RESULT_SCHEMA columns plus evidence and audit columns."""
     points = queries.select(*PHYSICAL_FIELDS).to_numpy().astype(np.float64)
-    ids = queries["point_id"].to_list()
-    position = {point_id: i for i, point_id in enumerate(ids)}
-
-    def by_row(mapping: Mapping[str, Mapping[str, Any]] | None) -> dict[int, Any] | None:
-        return {position[k]: v for k, v in (mapping or {}).items() if k in position} or None
-
-    arrays = label_arrays(points, fourier, order, policy, by_row(overrides), by_row(floor_raises))
-    engine_hash = digest(label_engine(fourier, order, policy))
+    arrays = label_arrays(points, fourier, order, policy)
+    engine_hash = digest(label_engine(fourier, order, policy, audit.meta if audit else None))
     positive = queries["tau"].to_numpy() > 0
     records: dict[str, Any] = {
         name: queries[name]
@@ -361,7 +341,19 @@ def label_frame(
         f"cheap_checks_pass_{name}": pl.Series(arrays.ungated_pass[:, o] & positive_time)
         for o, name in enumerate(OUTPUTS)
     }
-    return result.with_columns(**extras)
+    result = result.with_columns(**extras)
+    # Audit columns are null for unaudited rows, so they never change a status or a floor.
+    names = [f"audit_{kind}_{name}" for name in OUTPUTS for kind in ("status", "floor")]
+    if audit is None:
+        return result.with_columns(
+            pl.lit(None, dtype=pl.String).alias("audit_strata"),
+            *(
+                pl.lit(None, dtype=pl.String if "status" in n else pl.Float64).alias(n)
+                for n in names
+            ),
+        )
+    evidence = audit.frame.select("point_id", "strata", *names).rename({"strata": "audit_strata"})
+    return result.join(evidence, on="point_id", how="left", maintain_order="left")
 
 
 def file_sha256(path: Path) -> str:

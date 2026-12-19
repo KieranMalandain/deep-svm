@@ -8,8 +8,8 @@ import json
 import numpy as np
 
 from deep_svm.adi import solve
-from deep_svm.audit import AuditSettings, audit_rows
-from deep_svm.config import ROOT, label_config
+from deep_svm.audit import audit_rows
+from deep_svm.config import ROOT, AuditSettings, label_config
 from deep_svm.reference import FourierSettings, Point
 from deep_svm.schema import OUTPUTS, PHYSICAL_FIELDS
 
@@ -28,7 +28,7 @@ def test_promoted_solver_replays_recorded_p02_probe_solves() -> None:
         space, steps, domain = recorded["settings"]
         values = solve(point, space, steps, domain)
         for got, expected in zip(values, recorded["values"].values(), strict=True):
-            assert abs(got - expected) <= 1e-10
+            assert got == expected  # the same code and platform reproduce bits
 
 
 def test_audit_rows_follow_the_p02_rule_with_a_coarse_ladder() -> None:
@@ -39,7 +39,7 @@ def test_audit_rows_follow_the_p02_rule_with_a_coarse_ladder() -> None:
         steps=(8, 16),
         domain=((1.6, 0.8), (3.2, 1.6)),
         chunk_points=1,
-        max_abs_x=1.6,
+        max_abs_x=1.2,
     )
     rows = np.array([support.ORDINARY, support.FELLER_FAIL], dtype=np.float64)
     policy = label_config().labels

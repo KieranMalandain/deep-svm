@@ -25,6 +25,8 @@ labels:
   pde_tolerances: [1.0e-4, 1.0e-3, 2.5e-2]
   floors: [2.6241189268805254e-05, 0.0004180662082642339, 0.017069105582976807]
   short_tau: 0.05
+  # P02 confirm-short u floor (P02_confirmation.json), used for u at tau <= short_tau.
+  short_u_floor: 4.809776437251709e-05
   # Stratified PDE audit (Q-02). Input-only seeded draws, then the last two PDE levels per axis
   # of config/convergence.yaml (the final two-level change is what P02 tested).
   audit:
@@ -42,4 +44,6 @@ labels:
     steps: [64, 128]
     domain: [[1.6, 0.8], [3.2, 1.6]]
     chunk_points: 12
-    max_abs_x: 1.6
+    # Queries stay inside the previous domain level [1.6, 0.8] by a margin, so the domain-change
+    # check is not dominated by truncation at the edge.
+    max_abs_x: 1.2

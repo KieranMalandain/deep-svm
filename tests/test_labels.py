@@ -10,8 +10,8 @@ import polars as pl
 import pytest
 import yaml
 
-from deep_svm.config import ROOT, label_config
-from deep_svm.labels import LabelPolicy, label_frame, write_atomic
+from deep_svm.config import ROOT, LabelPolicy, label_config
+from deep_svm.labels import AuditEvidence, label_frame, write_atomic
 from deep_svm.reference import FourierSettings, Point, fourier
 from deep_svm.schema import OUTPUTS, PHYSICAL_FIELDS, STATUSES, conform_results
 
@@ -19,7 +19,8 @@ support = importlib.import_module("support")  # tests/ is on sys.path; no packag
 
 # The production settings: a coarser grid correctly fails the P02 Fourier convergence checks.
 FOURIER = FourierSettings()
-POLICY = label_config().labels
+POLICY_FULL = label_config().labels
+POLICY = POLICY_FULL
 
 
 @pytest.fixture(scope="module")
@@ -113,17 +114,86 @@ def test_sigma_zero_is_retained_as_a_typed_failure(frame: pl.DataFrame) -> None:
     assert "sigma=0" in str(row["reason"])
 
 
-def test_audit_override_only_demotes(frame: pl.DataFrame) -> None:
-    queries = support.grid(support.ALL[:5]).queries()
-    ids = queries["point_id"].to_list()
-    overrides = {ids[0]: {"delta": "PDE audit unresolved: test"}, ids[4]: {"u": "ignored"}}
-    result = label_frame(queries, FOURIER, 192, POLICY, overrides)
-    assert result["delta_status"][0] == "unresolved" and result["delta_floor"][0] is None
-    assert "PDE audit unresolved" in result["reason"][0]
-    assert result["u_status"][0] == "accepted"  # other outputs of that row are untouched
-    # A bulk-unresolved output is never promoted, and its original reason is kept.
-    assert result["u_status"][4] == "unresolved" and "Feller" in result["reason"][4]
-    assert result["u"].to_list()[4] == frame["u"][4]
+AUDIT_COLUMNS = [f"audit_{k}_{n}" for n in OUTPUTS for k in ("status", "floor")]
+
+
+def _audit_frame(point_id: str) -> pl.DataFrame:
+    values: dict[str, object] = {"point_id": [point_id], "strata": ["ordinary"]}
+    for name in OUTPUTS:
+        values[f"audit_status_{name}"] = ["unresolved"]
+        values[f"audit_floor_{name}"] = [None]
+    return pl.DataFrame(values, schema_overrides={f"audit_floor_{n}": pl.Float64 for n in OUTPUTS})
+
+
+def test_audit_verdicts_are_published_beside_never_inside_status_and_floor() -> None:
+    queries = support.grid(support.ALL[:3]).queries()
+    plain = label_frame(queries, FOURIER, 192, POLICY)
+    assert plain.select(AUDIT_COLUMNS).null_count().row(0) == (3,) * len(AUDIT_COLUMNS)
+    meta = {"settings": {"seed": 1}, "outputs": "x"}
+    evidence = AuditEvidence(_audit_frame(queries["point_id"][0]), meta)
+    audited = label_frame(queries, FOURIER, 192, POLICY, evidence)
+    # A failed audit changes no bulk column, so being sampled never changes a label.
+    bulk = [c for c in plain.columns if c not in AUDIT_COLUMNS + ["audit_strata", "engine_hash"]]
+    assert audited.select(bulk).equals(plain.select(bulk))
+    assert audited["audit_status_u"].to_list() == ["unresolved", None, None]
+    assert audited["audit_strata"].to_list() == ["ordinary", None, None]
+    assert audited["u_status"][0] == "accepted"
+
+
+def test_engine_hash_covers_the_audit_that_publishes_columns() -> None:
+    queries = support.grid(support.ALL[:1]).queries()
+    frames = [
+        label_frame(queries, FOURIER, 192, POLICY, AuditEvidence(_audit_frame("a"), meta))
+        for meta in (
+            {"settings": {"seed": 1}, "outputs": "x"},
+            {"settings": {"seed": 2}, "outputs": "x"},
+            {"settings": {"seed": 1}, "outputs": "y"},
+        )
+    ] + [label_frame(queries, FOURIER, 192, POLICY)]
+    assert len({f["engine_hash"][0] for f in frames}) == 4
+
+
+def test_short_maturity_u_carries_the_p02_confirm_short_floor(frame: pl.DataFrame) -> None:
+    confirmation = json.loads(
+        (ROOT / "docs/campaigns/2026-12-phase0/results/P02_confirmation.json").read_text()
+    )["data"]["comparisons"]
+    short = next(c for c in confirmation if c["point_id"] == "confirm-short")
+    assert POLICY.short_u_floor == short["outputs"]["u"]["floor"] > POLICY.floors[0]
+    assert _row(frame, 3)["u_floor"] == POLICY.short_u_floor
+    assert _row(frame, 0)["u_floor"] == POLICY.floors[0]
+
+
+def test_shipped_ladders_are_the_last_two_levels_of_the_p02_schedule() -> None:
+    p02 = yaml.safe_load((ROOT / "config/convergence.yaml").read_text())
+    assert POLICY.coarse_cutoff == p02["cutoffs"][-2]
+    assert POLICY.coarse_nodes == p02["nodes"][-2]
+    assert POLICY.coarse_order == p02["orders"][-2]
+    assert list(POLICY.bump_fractions) == p02["bumps"][-2:]
+    audit = POLICY_FULL.audit
+    assert [list(x) for x in audit.space] == p02["space"][-2:]
+    assert list(audit.steps) == p02["time"][-2:]
+    assert [list(x) for x in audit.domain] == p02["domain"][-2:]
+    assert audit.max_abs_x < audit.domain[0][0]
+
+
+def test_value_shape_violation_demotes_all_three_outputs() -> None:
+    """A real validation key (x=-2, tau=5.2e-5): u passes every price check but KΓ is negative."""
+    row = (
+        1.8244934007525444,
+        0.05610243358649314,
+        0.16927929632365704,
+        -0.7638139532878995,
+        0.03624891355633736,
+        -2.0,
+        0.12505027746781708,
+        5.1830895245075226e-05,
+        1.0,
+    )
+    result = label_frame(support.grid((row,)).queries(), FOURIER, 192, POLICY)
+    assert result["check_ratio_u"][0] <= 1.0 and result["k_gamma"][0] < -1e-8
+    for name in OUTPUTS:
+        assert result[f"{name}_status"][0] == "unresolved" and result[f"{name}_floor"][0] is None
+    assert "value shape" in result["reason"][0]
 
 
 def test_failed_regime_budget_is_reported_with_the_failing_check() -> None:

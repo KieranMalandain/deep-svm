@@ -8,8 +8,6 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from deep_svm.audit import AuditSettings
-from deep_svm.labels import LabelPolicy
 from deep_svm.reference import FourierSettings, Point
 from deep_svm.schema import public_path
 
@@ -27,6 +25,44 @@ class Domain(SettingsModel):
 class Target(SettingsModel):
     store: Path
     manifest: Path
+
+
+class LabelPolicy(BaseModel):
+    """Frozen P02 budgets and floors. Nothing here is tuned on the validation split."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+    coarse_cutoff: int = Field(gt=0)
+    coarse_nodes: int = Field(gt=0)
+    coarse_order: int = Field(ge=1, le=192)
+    bump_fractions: tuple[float, float]
+    price_tolerance: float = Field(gt=0)
+    controls_tolerance: float = Field(gt=0)
+    greek_tolerances: tuple[float, float]
+    pde_tolerances: tuple[float, float, float]
+    floors: tuple[float, float, float]
+    short_tau: float = Field(gt=0)
+    # P02 confirm-short accepted u with this floor, above the ordinary one (Q-A02).
+    short_u_floor: float = Field(gt=0)
+
+    @property
+    def tolerances(self) -> tuple[float, float, float]:
+        return (self.price_tolerance, *self.greek_tolerances)
+
+
+class AuditSettings(BaseModel):
+    """Selection seed, per-stratum sizes and the final two levels of each P02 PDE sweep."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    seed: int
+    counts: dict[str, int]
+    space: tuple[tuple[float, float], tuple[float, float]]
+    steps: tuple[int, int]
+    domain: tuple[tuple[float, float], tuple[float, float]]
+    chunk_points: int = Field(gt=0)
+    # The previous domain level bounds the audit. Queries must lie strictly inside it.
+    max_abs_x: float = Field(gt=0)
 
 
 class LabelSettings(LabelPolicy):
@@ -104,7 +140,7 @@ class LabelRun:
 
     @property
     def store(self) -> Path:
-        return self.root / self.labels.store
+        return public_path(self.root / self.labels.store)
 
 
 def label_config(target: str = "local", root: Path = ROOT) -> LabelRun:

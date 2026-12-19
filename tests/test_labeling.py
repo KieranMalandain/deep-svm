@@ -14,8 +14,9 @@ import pytest
 from deep_svm import labeling
 from deep_svm.config import LabelRun, label_config
 from deep_svm.frozen import FrozenGrid
-from deep_svm.labeling import Context, Job, label_job, manifest_files, overrides_from_audit
-from deep_svm.schema import OUTPUTS, PHYSICAL_FIELDS
+from deep_svm.labeling import Context, Job, label_job, manifest_files
+from deep_svm.labels import AuditEvidence
+from deep_svm.schema import OUTPUTS
 
 support = importlib.import_module("support")  # tests/ is on sys.path; no package needed
 
@@ -35,20 +36,8 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LabelRun:
     return dataclasses.replace(base, labels=labels, root=tmp_path)
 
 
-def _context(
-    run: LabelRun,
-    overrides: dict[str, dict[str, str]] | None = None,
-    floor_raises: dict[str, dict[str, float]] | None = None,
-) -> Context:
-    return Context(
-        run.target.store,
-        run.target.manifest,
-        run.fourier,
-        run.order,
-        run.labels,
-        overrides or {},
-        floor_raises or {},
-    )
+def _context(run: LabelRun, audit: AuditEvidence | None = None) -> Context:
+    return Context(run.target.store, run.target.manifest, run.fourier, run.order, run.labels, audit)
 
 
 def _write_all(run: LabelRun) -> list[Job]:
@@ -118,33 +107,40 @@ def test_pilot_outputs_are_not_manifest_files(run: LabelRun) -> None:
     assert manifest_files(run.store) == []
 
 
-def test_overrides_from_audit_keep_the_failing_evidence(run: LabelRun) -> None:
-    columns: dict[str, object] = {"point_id": ["a", "b"], "pde_failure": [None, "PDE failed: boom"]}
+def _evidence(seed: int) -> AuditEvidence:
+    values: dict[str, object] = {
+        "point_id": ["validation-synthetic-v000-s00-x000"],
+        "strata": ["wings"],
+    }
     for name in OUTPUTS:
-        columns[f"audit_status_{name}"] = (
-            ["unresolved", "failed"] if name == "k_gamma" else ["accepted", "accepted"]
-        )
-        for axis in ("space", "time", "domain", "agreement"):
-            columns[f"pde_{axis}_{name}"] = [0.5 if axis == "space" else 0.0, None]
-    overrides = overrides_from_audit(pl.DataFrame(columns), run.labels)
-    assert set(overrides) == {"a", "b"}
-    assert (
-        "space 5.000e-01" in overrides["a"]["k_gamma"]
-        and "budget 2.5e-02" in overrides["a"]["k_gamma"]
-    )
-    assert overrides["b"]["k_gamma"] == "PDE audit failed: PDE failed: boom"
-    assert "u" not in overrides["a"]
+        values[f"audit_status_{name}"] = ["unresolved"]
+        values[f"audit_floor_{name}"] = [None]
+    frame = pl.DataFrame(values, schema_overrides={f"audit_floor_{n}": pl.Float64 for n in OUTPUTS})
+    return AuditEvidence(frame, {"settings": {"seed": seed}, "outputs": "digest"})
 
 
-def test_audit_override_is_applied_by_the_chunk_job(run: LabelRun) -> None:
+def test_audit_columns_are_published_without_touching_bulk_status(run: LabelRun) -> None:
     jobs = labeling.plan_jobs(run, run.store / "labels", ["synthetic"])
-    target_id = "validation-synthetic-v000-s00-x000"
-    label_job(jobs[0], _context(run, {target_id: {"delta": "PDE audit unresolved: test"}}))
+    label_job(jobs[0], _context(run, _evidence(1)))
     frame = pl.read_parquet(jobs[0].path)
-    assert frame["point_id"][0] == target_id
-    assert frame["delta_status"][0] == "unresolved" and frame["u_status"][0] == "accepted"
-    assert "PDE audit unresolved: test" in frame["reason"][0]
-    assert PHYSICAL_FIELDS
+    assert frame["audit_status_delta"][0] == "unresolved" and frame["audit_strata"][0] == "wings"
+    assert frame["delta_status"][0] == "accepted" and frame["delta_floor"][0] is not None
+    assert frame["audit_status_delta"][1] is None
+
+
+def test_a_chunk_from_a_different_engine_is_never_reused(run: LabelRun) -> None:
+    jobs = labeling.plan_jobs(run, run.store / "labels", ["synthetic"])
+    first = label_job(jobs[0], _context(run, _evidence(1)))
+    assert not first["skipped"]
+    assert label_job(jobs[0], _context(run, _evidence(1)))["skipped"]
+    # Changing the audit seed changes what the audit columns would say: recompute, not reuse.
+    changed = label_job(jobs[0], _context(run, _evidence(2)))
+    assert not changed["skipped"]
+    stored = labeling._stored_engine(jobs[0].path)
+    assert stored == labeling.expected_engine_hash(_context(run, _evidence(2)))
+    assert stored != labeling.expected_engine_hash(_context(run, _evidence(1)))
+    jobs[0].path.write_bytes(b"not parquet")  # an unreadable chunk is also recomputed
+    assert not label_job(jobs[0], _context(run, _evidence(2)))["skipped"]
 
 
 def test_cli_exposes_the_thin_labeling_commands() -> None:
@@ -160,13 +156,24 @@ def test_cli_exposes_the_thin_labeling_commands() -> None:
         assert command in result.stdout
 
 
-def test_passed_audit_can_only_raise_the_reported_floor(run: LabelRun) -> None:
-    jobs = labeling.plan_jobs(run, run.store / "labels", ["synthetic"])
-    target_id = "validation-synthetic-v000-s00-x000"
-    floor = run.labels.floors
-    raises = {target_id: {"u": floor[0] * 10, "delta": floor[1] / 10}}
-    label_job(jobs[0], _context(run, {}, raises))
-    frame = pl.read_parquet(jobs[0].path)
-    assert frame["u_floor"][0] == floor[0] * 10
-    assert frame["delta_floor"][0] == floor[1]  # a smaller audit floor never lowers it
-    assert frame["k_gamma_floor"][0] == floor[2]
+def test_a_stale_audit_chunk_is_recomputed(run: LabelRun, monkeypatch: pytest.MonkeyPatch) -> None:
+    from deep_svm.audit import Target
+
+    calls = []
+
+    def fake(points, fourier, order, policy, settings, ids):  # type: ignore[no-untyped-def]
+        calls.append(settings.seed)
+        return pl.DataFrame({"point_id": ids})
+
+    monkeypatch.setattr(labeling, "audit_rows", fake)
+    job = labeling.AuditJob(
+        run.store / "audit/chunk_0000.parquet",
+        [Target("synthetic", 0, "validation-synthetic-v000-s00-x000", ("wings",))],
+    )
+    context = _context(run)
+    first = run.labels.audit
+    labeling.audit_job(job, context, first)
+    assert labeling.audit_job(job, context, first)["skipped"]
+    other = first.model_copy(update={"seed": first.seed + 1})
+    assert not labeling.audit_job(job, context, other)["skipped"]
+    assert calls == [first.seed, other.seed]
