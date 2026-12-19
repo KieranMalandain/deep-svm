@@ -1,42 +1,25 @@
 # Architecture
 
-## What runs today
-
 ```text
-run.py + config/{settings,domain}.yaml → config.build_config → Config
-  build → pipeline.run → DemoSource.fetch → validate CANONICAL
-        → transforms.apply_all → conform PUBLISHED → writer.upsert
-  show  → named backend → writer.read → head
-                           ↕
-                  data/observations.parquet
+run.py → validated configuration → package orchestration
+  reference          case YAML → schema and transforms → Fourier and QuantLib
+  verify-validation  tracked manifest → file checks → read-only frozen arrays
+  score              result + prediction JSON → keyed comparison → slice metrics
 ```
 
-The CLI parses flags. Config resolves relative paths from the checkout and
-rejects unknown targets and invalid windows. The source supplies typed rows.
-Transforms own ranking so a second source cannot change its definition.
-Schema conformance casts and orders columns. Validation checks names, order,
-keys and provenance. The local writer merges on the demo key and sorts.
-See the [implemented contract](SPEC.md#4-canonical-schema).
+The CLI parses flags and prints the package's response. Configuration resolves
+repository paths and named targets. The schema casts and validates typed Polars
+frames. Transforms derive spot and the independent paper-box and Feller flags.
+The reference engines calculate prices in declared physical coordinates and
+report normalized values. A failed engine call keeps the requested key and
+records its reason with null outputs.
 
-## Planned comparison
+Frozen validation IDs encode the grid and array indices. The loader verifies
+the tracked manifest, raw hashes, shape and dtype before returning read-only
+arrays. A comparison then joins by suite and point ID and verifies physical
+coordinates. Each output has its own eligibility and empirical floor.
 
-```text
-versioned query generator → immutable queries ┬→ Fourier reference + refinements
-                                             ├→ independent engine + FD checks
-                                             └→ frozen candidate predictions
-reference diagnostics → per-output eligibility → keyed comparison → slice report
-```
-
-The numerical reference must run without any model. Independent checks cannot
-reuse the primary characteristic function. A solver failure stays visible in
-the counts. A stable price alone cannot qualify a derivative.
-
-The training path draws its own collocation points and sees no reference
-labels in the physics-only experiments. Validation selects models. Seal test
-inputs and targets separately from training and tuning. Diagnostic grids
-intentionally overrepresent the strike and have their own scores.
-
-Discovery belongs in executable probes. After schema review, reusable numerical
-logic belongs in tested package modules. Source adapters only parse, rename
-and type. Frame derivations live in transforms.py. Keep the demo store apart
-from immutable experiment records. See the [Phase 0 contract](campaigns/2026-12-phase0/01_TARGET_STATE.md).
+The training path has its own collocation draws. Validation selects the model.
+The final evaluation uses sealed data in Phase D. Strike-dense, historical and
+extrapolation diagnostics carry their own scores. The
+[specification](SPEC.md#4-canonical-schema) defines the records and metrics.
