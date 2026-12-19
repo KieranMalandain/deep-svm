@@ -25,7 +25,7 @@ Everything below is for humans.
 Added `torch==2.16.0` and `matplotlib>=3.10` as direct dependencies with one portable `uv.lock`
 (own commit). Implemented `model.py` (Eq. 10 DeepONet, in-graph scaling), `pde.py` (physical
 operator, boundary targets, loss, Δ/KΓ, chunk-invariant gradient accumulation) and `sampling.py`
-(scrambled-Sobol joint strict-Feller draws, warps R, B, uniform, ATM, boundary) with 53 new
+(scrambled-Sobol joint strict-Feller draws, warps R, B, uniform, ATM, boundary) with 61 new
 float64 tests, plus the dated findings. No training loop, RAR or L-BFGS (A04). Nothing under
 `data/` or `sealed_inputs` was touched; no data files are needed.
 
@@ -178,7 +178,8 @@ d669409  Implement the Eq. 10 DeepONet so the payoff kink is the only non-smooth
 cc4d005  Add seeded samplers with strict Feller rejection and both x warps
 9921e38  Record the physics gate measurements so later Greek defects are attributable
 1e638f7  Report A03 with gate evidence and the PROJECT_STATE handoff
-REVIEW   Review fixes: see `git log` on the branch tip (spec-pinned order/bounds test and shared BRANCH_NAMES; graph-free derivatives; chunked graph-mode test; comment and docs corrections)
+fcd8836  Harden A03 after review: pin spec order, graph-free diagnostics, chunked graph mode
+(this)   Correct stale counts in the A03 result
 ```
 
 ## 10. Files changed
