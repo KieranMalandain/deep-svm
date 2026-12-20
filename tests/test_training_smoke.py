@@ -526,23 +526,31 @@ def _synthetic_grid() -> FrozenGrid:
     return FrozenGrid("suite", "validation", "headline", points, ("headline", "headline"))
 
 
-def test_predictions_feed_the_scorecard_and_expose_the_x0_kink():
+def test_predictions_feed_the_scorecard_and_the_x0_rows_are_scored_at_the_midpoint():
+    """Q-A03 (A06): Delta at x = 0 is the midpoint of the one-sided limits, S(0) + 1/2.
+
+    A reference equal to the PREDICTION everywhere scores zero error at x = 0 under the new
+    convention. The pre-A06 pointwise value is the left limit, half a jump below.
+    """
     model = _tiny_model()
     grid = _synthetic_grid()
     queries = grid.queries()
     predicted = predict(model, queries, chunk_size=7)
+    pointwise = predict(model, queries, chunk_size=7, x0_delta="pointwise")
     assert (
         predicted.height == queries.height
         and predicted.select(OUTPUTS).null_count().row(0) == (0,) * 3
     )
     assert np.isfinite(predicted.select(OUTPUTS).to_numpy()).all()
-    # A reference equal to the prediction except at x = 0 Greeks, where it differs by 0.5.
+    at_x0 = (queries["x"] == 0).to_numpy()
+    assert at_x0.sum() == 4
+    delta, delta_pw = predicted["delta"].to_numpy(), pointwise["delta"].to_numpy()
+    np.testing.assert_allclose(delta[at_x0] - delta_pw[at_x0], 0.5, atol=1e-12)
+    np.testing.assert_array_equal(delta[~at_x0], delta_pw[~at_x0])
+    for output in ("u", "k_gamma"):
+        np.testing.assert_array_equal(predicted[output].to_numpy(), pointwise[output].to_numpy())
     status = pl.when(pl.col("tau") > 0.6).then(pl.lit("unresolved")).otherwise(pl.lit("accepted"))
     reference = predicted.with_columns(
-        pl.when(pl.col("x") == 0)
-        .then(pl.col("delta") + 0.5)
-        .otherwise(pl.col("delta"))
-        .alias("delta"),
         pl.lit("engine").alias("engine_hash"),
         pl.lit("synthetic").alias("provenance"),
         *(status.alias(f"{o}_status") for o in OUTPUTS),
@@ -556,11 +564,17 @@ def test_predictions_feed_the_scorecard_and_expose_the_x0_kink():
     headline = card.slices.filter((pl.col("slice") == "headline") & (pl.col("output") == "delta"))
     row = headline.row(0, named=True)
     assert row["requested"] == 20 and row["eligible"] == 10 and row["unresolved"] == 10
-    assert row["max"] == pytest.approx(0.5, abs=1e-12)
+    assert row["max"] == pytest.approx(0.0, abs=1e-12)
     kink = _kink_split(queries, card.signed_errors)
     assert kink["x0_rows"] == 4
-    assert kink["delta_x0"]["eligible"] == 2 and kink["delta_x0"]["max_abs"] == pytest.approx(0.5)
-    assert kink["delta_other"]["max_abs"] == pytest.approx(0.0, abs=1e-12)
+    assert kink["delta_x0"]["eligible"] == 2 and kink["delta_x0"]["max_abs"] < 1e-12
+    # The same reference scored against the pre-A06 pointwise predictions charges 1/2 at x = 0.
+    old = scorecard(reference, pointwise)
+    old_row = old.slices.filter((pl.col("slice") == "headline") & (pl.col("output") == "delta"))
+    assert old_row["max"][0] == pytest.approx(0.5, abs=1e-12)
+    old_kink = _kink_split(queries, old.signed_errors)
+    assert old_kink["delta_x0"]["max_abs"] == pytest.approx(0.5)
+    assert old_kink["delta_other"]["max_abs"] == pytest.approx(0.0, abs=1e-12)
 
 
 @pytest.mark.needs_data

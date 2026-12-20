@@ -18,6 +18,13 @@ from deep_svm.schema import (
 )
 
 _GROUP = ("suite_hash", "split", "case_id")
+# Q-A03: every Delta slice is reported twice. The plain slice name keeps the x = 0 rows (a model
+# scored by the midpoint convention carries its midpoint Delta there); this suffix names the same
+# slice with the x = 0 rows removed. Only Delta gets the second copy: price and KGamma are
+# continuous through x = 0 and their slices are unchanged. Readers of pre-A06 scorecards see
+# exactly the old slice names, so nothing written earlier breaks.
+EXCLUDE_X0_SUFFIX = "_excl_x0"
+EXCLUDED_OUTPUT = "delta"
 _MEASURES = (*PHYSICAL_FIELDS, "split", "case_id")
 
 
@@ -178,6 +185,13 @@ def scorecard(reference: FrameInput, predictions: FrameInput) -> Scorecard:
             subset = group.filter(mask)
             slices.extend(
                 {**identity, "slice": name, **_summary(subset, output)} for output in OUTPUTS
+            )
+            slices.append(
+                {
+                    **identity,
+                    "slice": f"{name}{EXCLUDE_X0_SUFFIX}",
+                    **_summary(subset.filter(pl.col("x") != 0), EXCLUDED_OUTPUT),
+                }
             )
     errors = joined.select(*KEY, *(f"{output}_error" for output in OUTPUTS))
     return Scorecard(

@@ -7,18 +7,27 @@ the two validation grids in SEPARATE calls (the scorecard refuses to mix them). 
 reference output is ``accepted`` are scored; the requested/eligible counts are reported with
 every slice so an empty or small slice is visible, never silently dropped.
 
-Pointwise Greeks at x = 0 exactly: the payoff term's autodiff derivative is taken from the zero
-branch (``model.payoff``), so Delta and K*Gamma evaluated AT x = 0 omit the kink's contribution.
-The label at x = 0 is the true smooth Heston value (tau > 0), so every grid row at x = 0
-carries a large Greek "error" no weights can remove. ``kink_rows`` in the summary separates
-those rows from the rest so the scorecard's max is not misread (Q-A03).
+Pointwise autodiff at x = 0 exactly takes the payoff derivative from the zero branch
+(``model.payoff``, ``torch.where(x > 0, ...)``), so it returns the model's LEFT limit of Delta,
+S(0), and omits the +1 jump. The label at x = 0 is the true smooth Heston Delta, so that value
+carries an error of about 1/2 at every x = 0 row whatever the weights (Q-A03).
+
+Q-A03 convention (Kieran, 2026-12-20, implemented in A06): model Delta at x = 0 is scored as
+the midpoint of its own one-sided limits, (Delta(0-) + Delta(0+)) / 2, which for Eq. 10 is
+S(0) + 1/2. ``delta_one_sided_limits`` obtains both limits from the model's pieces (its smooth
+correction plus each side's own payoff branch), NOT from the pointwise value and NOT from a
+hard-coded 1/2, so the convention does not depend on the tie-break in ``payoff``. KGamma and
+price at x = 0 are unchanged: KGamma is continuous there (both payoff branches give
+exp(-2x)(u_xx - u_x) = 0), so the midpoint of its limits IS its pointwise value.
+``predict(..., x0_delta="pointwise")`` keeps the pre-A06 value for diagnostics.
 """
 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import polars as pl
@@ -37,7 +46,7 @@ from deep_svm.model import (
 )
 from deep_svm.pde import derivatives, greeks
 from deep_svm.schema import OUTPUTS
-from deep_svm.scorecard import scorecard
+from deep_svm.scorecard import EXCLUDE_X0_SUFFIX, scorecard
 from deep_svm.train.checkpoint import load_checkpoint
 
 GRIDS = ("headline", "dense_strike")
@@ -56,8 +65,42 @@ def model_from_checkpoint(path: Path, device: str = "cpu") -> tuple[DeepONet, di
     return model.to(device).eval(), payload
 
 
-def predict(model: DeepONet, queries: pl.DataFrame, chunk_size: int) -> pl.DataFrame:
-    """Append model u, Delta and K*Gamma to canonical query rows."""
+def delta_one_sided_limits(
+    model: DeepONet, branch: torch.Tensor, trunk: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """(Delta(x-), Delta(x+)) at the trunk's x, from the model's own pieces (Q-A03).
+
+    The model is payoff(x) + correction(branch, trunk) with a smooth correction. Each side's
+    limit differentiates the correction plus THAT side's payoff branch: 0 for x < 0 and
+    expm1(x) for x > 0. Neither side consults ``model.payoff`` or its ``>`` tie-break, so the
+    limits are right whichever way the tie at x = 0 is broken. Away from x = 0 the two agree.
+    """
+
+    def side(payoff: Callable[[torch.Tensor], torch.Tensor]) -> torch.Tensor:
+        def u_fn(b: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+            return payoff(t[..., 0]) + model.correction(b, t)
+
+        d = derivatives(u_fn, branch, trunk, create_graph=False)
+        return torch.exp(-trunk[..., 0]) * d.u_x
+
+    return side(torch.zeros_like), side(torch.expm1)
+
+
+def predict(
+    model: DeepONet,
+    queries: pl.DataFrame,
+    chunk_size: int,
+    *,
+    x0_delta: Literal["midpoint", "pointwise"] = "midpoint",
+) -> pl.DataFrame:
+    """Append model u, Delta and K*Gamma to canonical query rows.
+
+    ``x0_delta="midpoint"`` (the Q-A03 convention, default) replaces Delta on rows with
+    x = 0 and tau > 0 by (Delta(0-) + Delta(0+)) / 2 from ``delta_one_sided_limits``.
+    ``"pointwise"`` leaves the raw autodiff value (the left limit). u and K*Gamma never change.
+    """
+    if x0_delta not in ("midpoint", "pointwise"):
+        raise ValueError(f"x0_delta must be 'midpoint' or 'pointwise', got {x0_delta!r}")
     device = next(model.parameters()).device
     branch = torch.as_tensor(queries.select(_BRANCH).to_numpy(), dtype=F64, device=device)
     trunk = torch.as_tensor(queries.select(_TRUNK).to_numpy(), dtype=F64, device=device)
@@ -67,9 +110,18 @@ def predict(model: DeepONet, queries: pl.DataFrame, chunk_size: int) -> pl.DataF
         values = greeks(model, branch[start:stop], trunk[start:stop])
         for store, value in zip(columns, values, strict=True):
             store.append(value.detach().cpu())
+    delta = torch.cat(columns[1])
+    if x0_delta == "midpoint":
+        kink = torch.nonzero((trunk[:, 0] == 0) & (trunk[:, 2] > 0)).flatten()
+        for start in range(0, kink.numel(), chunk_size):
+            rows = kink[start : start + chunk_size]
+            left, right = delta_one_sided_limits(model, branch[rows], trunk[rows])
+            delta[rows.cpu()] = ((left + right) / 2).detach().cpu()
     return queries.with_columns(
-        pl.Series(name, torch.cat(parts).numpy())
-        for name, parts in zip(OUTPUTS, columns, strict=True)
+        pl.Series(name, values.numpy())
+        for name, values in zip(
+            OUTPUTS, (torch.cat(columns[0]), delta, torch.cat(columns[2])), strict=True
+        )
     )
 
 
@@ -89,6 +141,24 @@ def _kink_split(queries: pl.DataFrame, errors: pl.DataFrame) -> dict[str, Any]:
                 "max_abs": sub["e"].max() if sub.height else None,
             }
     return out
+
+
+def _delta_error_stats(predictions: pl.DataFrame, labels: pl.DataFrame) -> dict[str, Any]:
+    """|Delta error| of ``predictions`` against accepted labels, for the rows given."""
+    joined = predictions.select("suite_hash", "point_id", "delta").join(
+        labels.select("suite_hash", "point_id", pl.col("delta").alias("ref"), "delta_status"),
+        on=["suite_hash", "point_id"],
+    )
+    err = (
+        joined.filter(pl.col("delta_status") == "accepted")
+        .select((pl.col("delta") - pl.col("ref")).abs().alias("e"))["e"]
+        .drop_nulls()
+    )
+    return {
+        "eligible": len(err),
+        "mean_abs": err.mean() if len(err) else None,
+        "max_abs": err.max() if len(err) else None,
+    }
 
 
 def score_validation(
@@ -125,15 +195,24 @@ def score_validation(
         "slice", "output", "requested", "eligible", "scored", "failed", "unresolved",
         "undefined", "mae", "rmse", "p95", "max", "max_point_id",
     )  # fmt: skip
+    x0 = queries.filter(pl.col("x") == 0)
+    pointwise = predict(model, x0, chunk_size, x0_delta="pointwise")
     summary = {
         "grid": grid,
+        "conventions": {
+            "delta_at_x0": "midpoint of the model's one-sided limits (Q-A03, A06)",
+            "slice_suffix": f"'{EXCLUDE_X0_SUFFIX}' (Delta only): the slice without its x = 0 rows",
+        },
         "rows": queries.height,
         "vectors": limit,
         "suite_hash": frozen.suite_hash,
         "engine_hash": labels["engine_hash"][0],
         "slices": card.slices.select(wanted).to_dicts(),
         "shape": card.shape.to_dicts()[0],
-        "kink_rows": _kink_split(queries, card.signed_errors),
+        "kink_rows": {
+            **_kink_split(queries, card.signed_errors),
+            "delta_x0_pointwise_pre_a06": _delta_error_stats(pointwise, labels),
+        },
         "seconds": {"predict": predict_s, "score": score_s},
     }
     return summary, predictions
