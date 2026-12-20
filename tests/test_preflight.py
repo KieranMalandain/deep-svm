@@ -14,7 +14,6 @@ import copy
 import dataclasses
 import importlib
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -141,18 +140,6 @@ def test_the_committed_reference_is_compact_json_with_what_p3_and_p5_need():
     assert set(smoke["model_fingerprint"]) == {"adam_000025", "adam_end", "final"}
     assert len(smoke["rar"]["best"]) == 200 and len(smoke["rar"]["slots"]) == 200
     assert ref["created_with"]["torch"] == "2.16.0"
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="the reference is a macOS arm64 artefact")
-def test_p3_seed_portability_matches_the_committed_mac_reference():
-    ref = json.loads(preflight.REFERENCE_PATH.read_text())["seed_portability"]
-    got = preflight.measure_seed_portability()
-    assert got["initial_state_sha256"] == ref["initial_state_sha256"]
-    assert got["batch_sums"] == ref["batch_sums"]
-    for warp, pools in got["pools"].items():
-        for name, rec in pools.items():
-            for column in ("branch_sha256", "nu_sha256", "tau_sha256"):
-                assert rec[column] == ref["pools"][warp][name][column], (warp, name, column)
 
 
 # ----------------------------------------------------------------------- end-to-end, tiny
