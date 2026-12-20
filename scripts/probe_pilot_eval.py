@@ -484,6 +484,29 @@ def _u_error_by_abs_x(stage: str) -> dict[str, Any]:
     return out
 
 
+def _deep_left_wing() -> dict[str, Any]:
+    """Price error at x <= -1.5 (label and boundary target are about 0): MAE is not the max."""
+    out: dict[str, Any] = {}
+    for run in RUNS:
+        for stage in STAGES:
+            d = pl.read_parquet(EVAL / "rows" / f"{run}_{stage}_headline.parquet")
+            d = d.filter((pl.col("st_u") == "accepted") & (pl.col("x") <= -1.5))
+            e = (d["p_u"] - d["ref_u"]).abs()
+            big = d.filter(e > 0.01)
+            worst = d.filter(e == e.max())
+            out[f"{run}/{stage}"] = {
+                "rows": d.height,
+                "mae": float(e.mean()),  # type: ignore[arg-type]
+                "max": float(e.max()),  # type: ignore[arg-type]
+                "rows_err_gt_0p01": big.height,
+                "vectors_with_err_gt_0p01": int(
+                    big["point_id"].str.extract(r"-(v\d+)-s", 1).n_unique() if big.height else 0
+                ),
+                "worst_point_id": worst["point_id"][0],
+            }
+    return out
+
+
 def _spearman(a: np.ndarray, b: np.ndarray) -> float:
     ra = np.argsort(np.argsort(a)).astype(float)
     rb = np.argsort(np.argsort(b)).astype(float)
@@ -534,8 +557,10 @@ def dense_strike_contamination(frame: pl.DataFrame) -> dict[str, Any]:
     outer = absx >= X_BAND - 1e-12
     gt = (absx > 0) & fail
     w = np.where(gt.any(axis=1), np.where(gt, absx, 0.0).max(axis=1), 0.0)
-    exceeds = fail[:, outer].any(axis=1)
     complete = ~np.isnan(err).any(axis=1)
+    # Only fully labelled curves are classified: a NaN is not a pass, so partial curves are
+    # reported separately (curves_with_missing_label_points) and never counted either way.
+    exceeds = fail[:, outer].any(axis=1) & complete
     finite = ~exceeds & complete
     wv = w[finite]
     ratio = wv / scale[finite]
@@ -573,7 +598,8 @@ def dense_strike_contamination(frame: pl.DataFrame) -> dict[str, Any]:
         "w": {
             "curves_with_finite_w": int(finite.sum()),
             "curves_w_greater_than_0p05": int(exceeds.sum()),
-            "frac_greater_than_0p05": float(exceeds.mean()),
+            "complete_curves": int(complete.sum()),
+            "frac_greater_than_0p05": float(exceeds.sum() / complete.sum()),
             "frac_w_equal_0": float((wv == 0).mean()) if wv.size else None,
             "frac_w_le_nearest": float((wv <= nearest).mean()) if wv.size else None,
             "quantiles_finite": _quantiles(wv),
@@ -815,6 +841,8 @@ def cmd_summarize() -> None:
         "a1_jump": _jump_summary(),
         "dense_strike_contamination": dense,
         "u_error_by_abs_x_headline": {s: _u_error_by_abs_x(s) for s in STAGES},
+        "deep_left_wing_price_error": _deep_left_wing(),
+        "atm_shortfall_vs_c_b": _read_json(EVAL / "cb_diagnostic.json"),
         "pde_residual_at_validation": _read_json(EVAL / "residual.json"),
         "training_record": _training_record(),
         "cost": cost,
