@@ -146,7 +146,8 @@ ATM shortfall (findings section 8). Decide whether to (a) run Phase B as planned
 ```text
 2072fbb  Add the B03 pilot evaluation driver so the Mac pilot is scored the same way every time
 b3c5da4  Record the PILOT evaluation so the first trained-model evidence and the measured L-BFGS cost are on file
-24669eb  Fix the B03 write-up after review: the ATM shortfall is structural, and two facts were wrong
+c517b13  Fix the B03 write-up after review: the ATM shortfall is structural, and two facts were wrong
+(the tip after c517b13 only corrects this list; `git log epic/phase-b..HEAD` is authoritative)
 ```
 
 ## 10. Files changed
