@@ -282,3 +282,29 @@ Commits at the end of the review round:
 a6ebe3a Make the training path safe to run unattended on a GPU node (review I1,I3,I4,I5,I8,I9,N1,N5,N6)
 87c56a4 Score model Delta at x = 0 as the midpoint of its one-sided limits (Q-A03)
 ```
+
+---
+
+## 12. Linux CI fix and the first Linux x86 measurements (branch `phase-a/A06b-linux-ci`)
+
+**Failure:** `test_cpu_training_is_bit_identical_to_the_a04_code` compared SHA-256 of float64 training state with a hash made on macOS arm64; Linux x86 differs in the last bits (repo rule since A02: no bit-equality across platforms).
+
+**Fix.** The exact SHA is asserted only on darwin/arm64. Elsewhere the same TINY run is compared tensor by tensor (model, Adam state, pools: norm, sum, three fixed random projections) against fingerprints of the A04 code's output (`tests/fixtures/a04_tiny_fingerprints.json`, made with the code at c3cdb88 and checked against the old hash), counters exactly. The test is never skipped and prints the measured difference. Tolerances, relative to each tensor's L2 norm: **1e-9 at the Adam stage, 1e-7 for the final model.** Basis: honest platform noise is about 2e-15 through Adam and about 1.7e-11 after L-BFGS (the review's perturbation growth); the tolerances leave 5 and 4 orders of margin. A real regression is far above them: a 1% learning-rate change moves the tiny model by about 1e-4 relative; a different seed, batch draw, RAR slot or Adam epsilon by 1e-6 to O(1); counters are exact.
+
+**Linux as a Bouchet-CPU proxy.** Two default tests (`tests/test_platform_portability.py`, about 40 s on CI) run P3 and the CPU part of P5 against the committed Mac reference with the preflight's own thresholds, unloosened, and print every difference. CI run https://github.com/KieranMalandain/deep-svm/actions/runs/50606358202 (ubuntu, x86_64, code commit `fe6c5c9`): check, runtime-deps and secrets all succeeded.
+
+| Quantity (Linux x86_64 vs the Mac reference) | Measured | P3/P5 threshold |
+| --- | ---: | --- |
+| P3 initial state-dict sha256 | **equal** | equal |
+| P3 pool branch, nu, tau columns | **bit-identical** | exact |
+| P3 warped x (head rows) | max **1 ulp**; the whole-column hash differs for `B/interior` | <= 4 ulp |
+| P3 batch-index checksums, steps 1-50 | **identical** | exact |
+| P5 step-1 losses | rel 1.9e-16 | 1e-12 |
+| P5 model at `adam_000025` / `adam_end` | rel 2.5e-15 / 1.5e-15 | 1e-9 |
+| P5 RAR selection hash | **identical** (0 pairs swapped) | identical |
+| P5 final model / final losses | rel 3.9e-11 / 4.4e-11 | 1e-6 |
+| P5 L-BFGS `t` (reported) | 1.7146e-07 vs 1.7144e-07 (7e-5 relative: the line-search amplification the review predicted) | not judged |
+| L-BFGS `func_evals` | 34 (equal) | n/a |
+| TINY run vs A04 fingerprints | adam_end 1.2e-15, final 2.1e-15 | 1e-9, 1e-7 |
+
+So the P3 "initial sha exact" assumption and every P5 threshold hold on Linux x86 CPU with orders of magnitude to spare; no threshold needed loosening and no per-platform reference is needed. This proves the CPU-side numerics and the 4-ulp allowance (the whole-column x hash does differ, as N4 warned), not anything about CUDA or Bouchet's CPU model (the CI runner's CPU is whatever GitHub provides).
