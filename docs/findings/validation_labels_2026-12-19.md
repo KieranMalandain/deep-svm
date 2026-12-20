@@ -246,3 +246,5 @@ Replays of `headline:0` (contains audited row `headline` index 780, written by t
 contain audited rows) reproduced the stored SHA-256 exactly: `a2fd82a0…`, `6b953e6b…`, `69685180…`. The audit runs before the bulk run because the
 published audit columns and the engine hash depend on it; its selection uses only inputs. Another CPU or library build may change bytes and require a
 portability comparison, as for P02.
+
+**Platform note.** Chunk SHA-256 hashes and `label-verify --chunk` replays are platform-specific: byte-equal on macOS arm64, but a Linux or Bouchet replay may differ in the last ulp (GitHub CI's Linux x86_64 ADI solve differs from the macOS-recorded P02 value by 3e-17). A cross-platform check must compare values with a tolerance, not hashes. The stored labels are unchanged.

@@ -137,7 +137,7 @@ STATUS is GREEN with `PROCEED: YES-WITH-CAVEATS`: two items are open by design, 
 2. **Q-A02, floors, open for Phase D.** The Q-02 constants measure how finely the PDE could confirm a value, not label error. Observed audited floors exceed them in 1–10 % of passing points. The short-maturity `u` floor now uses P02's 4.810e−5.
 3. **What "accepted" does not mean.** Accepted rows were not PDE-checked unless audited. Fourier converges in cutoff and nodes, QuantLib agrees within 1e−8, bump derivatives agree in both engines, and the PDE confirmed 882 / 858 / 851 of 898 audited points (u / Delta / KΓ). The misses are consistent with PDE error (second-order Richardson ratio near 3), but KΓ extrapolation recovers only 29 of 47, so KΓ near the strike is not proven to be PDE error.
 4. **Audit coverage.** No PDE evidence for 1.2 ≤ |x| ≤ 2. Strata of 120 resolve rates only to about ±3 %. Near-money gate strata have 20 and 26 points.
-5. **Portability.** Byte-equal replays were checked only on this macOS arm64 machine. Bouchet may need a portability comparison.
+5. **Portability.** Label chunk SHA-256 hashes and `label-verify --chunk` replays are platform-specific: byte-equal on macOS arm64 only. A Linux or Bouchet replay may differ in the last ulp (CI saw 3e-17 in the ADI solve), so cross-platform checks must compare values with a tolerance, not hashes. The ADI parity test now uses 1e-13 relative.
 6. **Not run:** CI, sealed data, Bouchet.
 
 ### Handoff for the orchestrator (not applied: `PROJECT_STATE.md` is not edited by this branch)

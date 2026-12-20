@@ -67,7 +67,9 @@ def test_ordinary_row_is_accepted_with_the_p02_floors(frame: pl.DataFrame) -> No
         ),
         FOURIER,
     )
-    assert row["u"] == expected.u and row["delta"] == expected.delta
+    # Batch and scalar arithmetic agree bitwise on macOS arm64 but may differ by an ulp elsewhere.
+    assert row["u"] == pytest.approx(expected.u, abs=1e-14)
+    assert row["delta"] == pytest.approx(expected.delta, abs=1e-14)
 
 
 def test_short_maturity_greeks_stay_unresolved_with_raw_values(frame: pl.DataFrame) -> None:
