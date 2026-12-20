@@ -42,7 +42,7 @@ machine (Adam updates with RAR after every `rar.every`, then L-BFGS in segments 
 whose whole state is written by `checkpoint_payload`: weights, both optimizers, the three active
 pools, the RAR slot generator, torch RNG, the interior Sobol offset and every counter. A run
 resumed from any checkpoint it wrote reaches the same final state as the uninterrupted run
-(tested from each snapshot kind). `train/rar.py` scores fresh candidates by |residual| and swaps
+(tested from each snapshot kind). `train/seeds.py` derives every stream (Sobol sets, Adam batch indices, RAR slots, held-out set) from the run seed so R and B share them. Adam draws plan-section-3 minibatches; L-BFGS uses the whole frozen pools. `train/rar.py` scores fresh candidates by |residual| and swaps
 them into the interior pool. `train/schedule.py` is the Adam learning rate as a pure function of
 the update counter. `train/evaluate.py` predicts u, Delta and KΓ with `pde.greeks`, scores them with
 `scorecard` against the A02 labels (one validation grid per call) and measures the A1 jump.
