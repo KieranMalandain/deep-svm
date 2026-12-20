@@ -28,7 +28,11 @@ def test_promoted_solver_replays_recorded_p02_probe_solves() -> None:
         space, steps, domain = recorded["settings"]
         values = solve(point, space, steps, domain)
         for got, expected in zip(values, recorded["values"].values(), strict=True):
-            assert got == expected  # the same code and platform reproduce bits
+            # Bit equality holds only on the recording platform (macOS arm64). On GitHub CI
+            # (Linux x86_64) the first value differs by one ulp: 0.07175503376054207 vs the
+            # recorded 0.0717550337605421 (3e-17). 1e-13 relative is a few ulps and about nine
+            # orders below the smallest P02 budget.
+            assert abs(got - expected) <= 1e-13 * max(1.0, abs(expected))
 
 
 def test_audit_rows_follow_the_p02_rule_with_a_coarse_ladder() -> None:
