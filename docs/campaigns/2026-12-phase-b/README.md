@@ -1,0 +1,27 @@
+# Phase B · Controlled R vs B baseline comparison
+
+Base branch `epic/phase-b`, cut from `main` at `v0.2.0` (`4db0b16`). The orchestrator
+owns this directory, dispatches tasks, reviews evidence and merges reviewed tasks
+directly into the epic with `git merge --no-ff`. Kieran reviews and merges the epic
+PR into `main`, and only Kieran tags.
+
+**Protocol.** [`../2026-12-phase-a/04_AGENT_PROTOCOL.md`](../2026-12-phase-a/04_AGENT_PROTOCOL.md)
+applies unchanged, with these substitutions: `epic/phase-a` becomes `epic/phase-b`,
+task branches are `phase-b/<TASK_ID>-<slug>`, and results go in `results/` here.
+Background: research plan §3 Phase B and Gate B, `docs/findings/`, and the Phase A
+results in `../2026-12-phase-a/results/`.
+
+**Compute.** Bouchet is unreachable until Yale re-verifies VPN access, and its
+NVIDIA driver version is unknown (torch 2.16.0 needs ≥ 580). Until then, work that
+the Mac can do runs here, on CPU in float64. Mac results are **pilot** results:
+label them so, and never present them as the Phase B baseline.
+
+| Task | Deliverable | Dependency |
+| --- | --- | --- |
+| [B01](tasks/B01.md) | **Mac CPU pilot setup** · pilot R/B configs (full Phase B recipe, L-BFGS cut to 500 iterations) and a detached Mac launch script | Ready |
+| [B02](tasks/B02.md) | **Stress PDE and Fig. 3** · run Phase A's optional A05 on this epic | Ready, parallel with B01 |
+| B03 | **Mac pilot evaluation** · scorecards, A1 on trained weights, dense-strike Delta, paired R vs B, long-segment L-BFGS cost | After the pilot finishes (spec written then) |
+| B04 | **Bouchet bring-up** · preflight GO, chunk size, measured forecast | Bouchet access and driver |
+| B05+ | **Seed 17, then 29 and 43, full R and B on Bouchet**; Gate B | B04 GO |
+
+Never open, price, inspect or regenerate `sealed_inputs`.
