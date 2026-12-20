@@ -1349,7 +1349,7 @@ def run_preflight(opts: PreflightOptions, echo: Callable[[str], None] = print) -
     elif not gpu:
         final = (
             f"PREFLIGHT MAC-DRY-RUN: {len(board.rows) - len(skips)} checks ran, no FAIL, "
-            f"{len(warns)} WARN; {len(skips)} GPU-only checks skipped "
+            f"{len(warns)} WARN; {len(skips)} GPU- or Linux-only checks skipped "
             f"({', '.join(sorted({r.id for r in skips}))}); this is not a GO"
         )
     elif decision is None:
