@@ -16,7 +16,7 @@ Everything below is for humans.
 | **Branch** | `phase-a/A04-smoke-and-hpc` |
 | **Agent / date** | Claude Sonnet 5.5, 2026-12-19 |
 | **Wall clock** | not timed by the agent (budget: 3 hours) |
-| **Commits** | 6 including this result file, listed below |
+| **Commits** | 7 including the final one, listed below |
 
 ---
 
@@ -55,14 +55,14 @@ PASS  lockfile        0.0s
 PASS  ruff lint       0.0s
 PASS  ruff format     0.1s
 PASS  pyrefly         0.4s
-PASS  pytest         46.1s
+PASS  pytest         48.6s
 ===============================
 
 All gates passed.
 ```
 
-pytest: 153 passed, 1 deselected (the `needs_data` test, which was run separately and passes). pyrefly: 0 errors, 18 warnings
-(missing stubs for `yaml`/`scipy.stats` as before plus polars typing notes; none in new logic that is an error).
+pytest: 153 passed, 1 deselected (the `needs_data` test, which was run separately and passes). pyrefly: 0 errors, 17 warnings after the last fix
+(missing type stubs for `yaml`/`scipy`, unnecessary-conversion notes in pre-existing files; the 2 in new files are `yaml` stubs in `config.py` and the new test).
 Baseline at the cut was 128 tests; this adds 25 default tests. pytest wall time varies with machine load
 (machine load average was 56–134 during this task).
 
@@ -189,11 +189,39 @@ Status is GREEN because every DoD item is met as written; these are the things t
 ## 9. Commits
 
 ```text
-COMMITS_PLACEHOLDER
+907d973 Add the A04 result: Gate A smoke run, resume equivalence and Bouchet readiness
+5bbef91 Record the Gate A smoke run, resume equivalence, A1 on trained weights and the cost forecast
+9d0cee1 Record elapsed time per update and tighten the tiny-step tolerances
+fce5444 Raise Q-A03: pointwise Greeks at x = 0 omit the payoff kink
+f535ff2 Add the Bouchet runbook and Slurm template, and document the train/eval commands
+bb1dd0b Add the restartable Adam + RAR + frozen-pool L-BFGS training loop
+(+ the final commit that adds this list and drops a redundant int() in rar.py)
 ```
 
 ## 10. Files changed
 
 ```text
-STAT_PLACEHOLDER
+config/baseline_b.yaml                             |  39 ++
+ config/baseline_r.yaml                             |  39 ++
+ config/training_smoke.yaml                         |  37 ++
+ docs/ARCHITECTURE.md                               |  15 +
+ docs/BOUCHET_HPC.md                                | 153 ++++++
+ docs/CLI.md                                        |  18 +
+ docs/campaigns/2026-12-phase-a/QUESTIONS.md        |  24 +
+ .../2026-12-phase-a/results/A04_result.md          | 199 +++++++
+ docs/findings/smoke_run_2026-12-19.md              | 325 +++++++++++
+ run.py                                             |  53 +-
+ scripts/slurm_train.sh                             |  47 ++
+ src/deep_svm/config.py                             | 113 +++-
+ src/deep_svm/pipeline.py                           |  68 ++-
+ src/deep_svm/plotting.py                           |  69 +++
+ src/deep_svm/train/__init__.py                     |   1 +
+ src/deep_svm/train/checkpoint.py                   | 117 ++++
+ src/deep_svm/train/evaluate.py                     | 242 ++++++++
+ src/deep_svm/train/loop.py                         | 610 +++++++++++++++++++++
+ src/deep_svm/train/rar.py                          |  92 ++++
+ src/deep_svm/train/schedule.py                     |  21 +
+ tests/test_training_smoke.py                       | 547 ++++++++++++++++++
+ 21 files changed, 2826 insertions(+), 3 deletions(-)
+(plus src/deep_svm/train/rar.py, one line, and this result file, in the final commit)
 ```

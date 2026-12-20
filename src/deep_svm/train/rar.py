@@ -80,7 +80,7 @@ def refine(
         "candidates": settings.candidates,
         "replaced": settings.replace,
         "changed_rows": changed,
-        "unique_slots": int(np.unique(slots).size),
+        "unique_slots": np.unique(slots).size,
         "offset_before": offset,
         "offset_after": draw.proposed,
         "acceptance": draw.acceptance,
