@@ -530,11 +530,11 @@ class _Run:
         records the state at the failure (for L-BFGS that is a line-search trial point, so it is
         evidence, not a restart point). Resume from the last regular checkpoint instead.
         """
-        grads_ok = all(
-            bool(torch.isfinite(p.grad).all())
-            for p in self.model.parameters()
-            if p.grad is not None
-        )
+        # One reduction and one host sync instead of one per parameter tensor (review N2).
+        flags = [
+            torch.isfinite(p.grad).all() for p in self.model.parameters() if p.grad is not None
+        ]
+        grads_ok = bool(torch.stack(flags).all()) if flags else True
         if bool(torch.isfinite(parts.total)) and grads_ok:
             return
         path = self.save(f"nonfinite_{phase}_{step:06d}", latest=False)
