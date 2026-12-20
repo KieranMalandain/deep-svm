@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -10,15 +11,25 @@ from typing import Any
 import typer
 from polars.exceptions import PolarsError
 
-from deep_svm.config import ScoreConfig, label_config, reference_config, validation_config
+from deep_svm.config import (
+    ScoreConfig,
+    label_config,
+    reference_config,
+    train_config,
+    validation_config,
+)
 from deep_svm.pipeline import (
     run_audit_pde,
+    run_checkpoint_diff,
+    run_eval,
+    run_jump_check,
     run_label_bulk,
     run_label_manifest,
     run_label_pilot,
     run_label_verify,
     run_reference,
     run_score,
+    run_train,
     run_validation,
 )
 
@@ -106,6 +117,46 @@ def label_verify(
 ) -> None:
     """Re-hash all outputs against the manifest and optionally replay one chunk."""
     _report(lambda: run_label_verify(label_config(), chunk))
+
+
+@app.command()
+def train(
+    config: Path = typer.Option(..., help="Training YAML, for example config/training_smoke.yaml."),
+    out: Path = typer.Option(..., help="Run directory for checkpoints and summary (under data/)."),
+    resume: Path | None = typer.Option(None, help="Continue from this checkpoint (same config)."),
+    resume_latest: bool = typer.Option(
+        False,
+        help="Continue from OUT/ckpt_latest.pt if it exists, else start fresh (Slurm requeue).",
+    ),
+) -> None:
+    """Train with Adam, RAR and frozen-pool L-BFGS; write restartable checkpoints."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    _report(lambda: run_train(train_config(config), out, resume, resume_latest))
+
+
+@app.command(name="eval")
+def evaluate(
+    checkpoint: Path = typer.Option(..., help="Checkpoint written by `train`."),
+    grid: str = typer.Option("headline", help="Validation grid: headline or dense_strike."),
+    out: Path = typer.Option(..., help="Directory for the scorecard JSON and figure."),
+    chunk: int = typer.Option(4096, min=1, help="Rows per autodiff chunk."),
+    vectors: int | None = typer.Option(None, min=1, help="Only the first N vectors (timing)."),
+    figure: bool = typer.Option(False, help="Also write the smoke figure."),
+) -> None:
+    """Score a checkpoint against the A02 validation labels (one grid per call)."""
+    _report(lambda: run_eval(label_config(), checkpoint, grid, out, chunk, vectors, figure))
+
+
+@app.command()
+def jump_check(checkpoint: Path = typer.Option(..., help="Checkpoint written by `train`.")) -> None:
+    """Measure the A1 unit-Delta jump at x = 0 on a checkpointed model (A03 method)."""
+    _report(lambda: run_jump_check(checkpoint))
+
+
+@app.command()
+def checkpoint_diff(left: Path, right: Path) -> None:
+    """Compare two checkpoints leaf by leaf (max abs difference per section, bit-identical?)."""
+    _report(lambda: run_checkpoint_diff(left, right))
 
 
 if __name__ == "__main__":

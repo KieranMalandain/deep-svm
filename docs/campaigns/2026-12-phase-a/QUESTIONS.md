@@ -50,3 +50,27 @@ covered ordinary floors only.
 `max(ordinary, confirm-short) = 4.809776437251709e-05`. No other floor changed. Floors
 are the same for every row, audited or not. **Still open for Phase D:** revisit the
 floors, for example with a stratum-level 95th percentile, as Q-02 already requires.
+
+## Q-A03 · How should Delta and KΓ at exactly x = 0 be scored?
+
+Raised by A04, 2026-12-19. Blocks nothing for Gate A. Matters before Phase B scoring and Phase D.
+
+Both validation grids contain x = 0 exactly (4,096 rows each: 256 vectors × 16 states). The A02 label
+there is the true smooth Heston Greek (τ > 0). The network's pointwise autodiff at x = 0 takes the
+payoff derivative from the zero branch (`model.payoff`, `torch.where(x > 0, ...)`), so Delta
+omits the +1 jump's share and KΓ omits the kink, whatever the weights. A03 already says the kink
+is "excluded from smooth-derivative metrics" for the jump test, but `scorecard.py` does not exclude
+x = 0 rows from Greek errors. On the A04 smoke model (headline grid, accepted rows) the mean |Delta
+error| is 0.609 at x = 0 against 0.053 elsewhere, and the max is 0.788 at x = 0 against 0.687. The
+smoke model is untrained, so only the ratio is informative: after training, every x = 0 row will
+still carry a Greek error of the order of the missing half-jump, and the ATM slice (|x| ≤ 0.05,
+which contains these rows) will be dominated by it. This is separate from, and in addition to, the
+A1 property that Eq. 10's Delta jumps by exactly 1 across x = 0 at every τ > 0 while the reference
+Delta is continuous there: that is a floor on Greek error in a neighbourhood of the strike which
+Phase B measures; the x = 0 row problem is only about which value autodiff reports AT the point.
+
+**Proposed default (applied nowhere yet; A04 only reports the split in `kink_rows`):** keep the
+scorecard unchanged, but score the network's Greeks at x = 0 as the mean of the two one-sided
+limits (x = ±1e-9), or equivalently report every Greek slice both with and without the x = 0 rows,
+and state which one is the Phase B selection metric before any R-vs-B comparison. Price (u) is
+unaffected.
