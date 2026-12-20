@@ -1,7 +1,7 @@
 STATUS: GREEN
 PROCEED: YES
 BLOCKED-ON: NONE
-SUMMARY: Restartable Adam(minibatch)+RAR+L-BFGS smoke run resumes bit-identically; review fixes B1,I1-I7 applied; 166 tests green.
+SUMMARY: Minibatch Adam+RAR+L-BFGS smoke run resumes bit-identically; both review rounds applied; 173 tests green.
 
 <!--
 The four lines above are MACHINE-READ by the next agent. Keep them as the first
@@ -28,7 +28,7 @@ Implemented the restartable trainer as a package `src/deep_svm/train/`: Adam wit
 iterations for every run) with separate iteration and closure counters, atomic full-state checkpoints, a non-finite guard, validation
 scorecard and A1 jump tooling; `plotting.py`; a validated `TrainConfig` and three YAMLs (smoke, baseline R, baseline B differing in one line,
 seed 17, every stream derived from the run seed); `run.py` commands `train` / `eval` / `jump-check` / `checkpoint-diff`;
-`scripts/slurm_train.sh`; `docs/BOUCHET_HPC.md`; 39 fast tests; and `docs/findings/smoke_run_2026-12-19.md`. The Gate A smoke run
+`scripts/slurm_train.sh`; `docs/BOUCHET_HPC.md`; 46 fast tests; and `docs/findings/smoke_run_2026-12-19.md`. The Gate A smoke run
 completes, a run resumed from the mid-run checkpoint (and five other snapshots, and with 1 thread) is **bit-identical** to the uninterrupted one
 with minibatching on, and a validation scorecard and figure were produced for both grids. **Revision:** review requested changes B1 (minibatch Adam),
 I1–I7 and four nits; all are done (§5 table). No full training, no sealed data, no change to `model.py`, `pde.py`, `sampling.py`,
@@ -56,19 +56,19 @@ PASS  lockfile        0.0s
 PASS  ruff lint       0.0s
 PASS  ruff format     0.0s
 PASS  pyrefly         0.4s
-PASS  pytest         48.8s
+PASS  pytest         48.6s
 ===============================
 
 All gates passed.
 ```
 
-pytest: 166 passed, 1 deselected (the `needs_data` test, run separately and passing). pyrefly: 0 errors, 17 warnings (missing type stubs for
-`yaml`/`scipy` and unnecessary-conversion notes in pre-existing files). Baseline at the cut was 128 tests; this adds 38 default tests.
+pytest: 173 passed, 1 deselected (the `needs_data` test, run separately and passing). pyrefly: 0 errors, 17 warnings (missing type stubs for
+`yaml`/`scipy` and unnecessary-conversion notes in pre-existing files). Baseline at the cut was 128 tests; this adds 45 default tests.
 
 Runtime-only check at the final tip (`uv sync --locked --no-dev` in a separate environment):
 
 ```text
-23 modules imported OK (runtime-only env, no dev group)     # pkgutil.walk_packages over deep_svm
+23 modules imported OK (runtime-only env, no dev group)
 run.py --help (no-dev) exit=0
 ```
 
@@ -115,8 +115,8 @@ Plumbing only (untrained model). Short-maturity Delta/KΓ: 0 eligible of 20,705 
 **Time and memory:** smoke train 19.0 s process wall (12.5 s internal), 0.052 s per Adam update (352 rows), peak RSS 628 MB; `eval` of one grid 13.8 / 13.6 s, peak RSS 2.0 GB.
 Full plan size on CPU (20 Adam, 1 RAR, 10 L-BFGS, section-3 batching, load ≈8): **0.191 s per Adam update (3,072 rows), 0.97 s per RAR event, 11.23 s per L-BFGS closure
 (208,192 rows)**, 12 closures for the first 10 iterations, 158 s total, peak RSS 945 MB.
-**Forecast per full run (INFERENCE):** CPU **17.8–36.5 h** (Adam 0.5 h; L-BFGS 17–36 h at an assumed 1.1–2.3 closures per iteration; ~95 h if it averaged 6, as the smoke's first 5 iterations did);
-GPU **0.5–2.0 h** (A100/H100-class) at chunk 32,768 but **3–12 h at the plan's chunk 2,048** (whole-pool L-BFGS closures are launch-bound), 3–7 h on an fp64-throttled consumer GPU. This supersedes
+**Forecast per full run (INFERENCE):** CPU **≈18 h to ≈97 h** (Adam 0.5 h; L-BFGS 17–97 h at the MEASURED 1.1–6.2 closures per iteration across three short windows: 1.1 → 17.8 h, 2.3 → 36.5 h, 6.2 → 97.3 h; a longer L-BFGS segment must be timed);
+GPU **0.5–5 h** (A100/H100-class) at chunk 32,768 but **3–32 h at the plan's chunk 2,048** (whole-pool L-BFGS closures are launch-bound), 3–18 h on an fp64-throttled consumer GPU (same 1.1–6.2 range). This supersedes
 the first version's 59–79 h CPU forecast, which assumed full-pool Adam. Assumptions in the findings.
 
 ---
@@ -140,6 +140,18 @@ Full table in the findings. Review items and where each is closed:
 | Nit: runbook | `ckpt_adam_end.pt` pulled; `uv run --locked` in the Slurm script. |
 | Nit: first step | Documented in the loop docstring and findings: torch's first L-BFGS step is min(1, 1/‖g‖₁)·lr, not the plan's step 1. |
 
+**Round 2 (follow-up review of 8e0ba6b, all five done):**
+
+| Item | Resolution |
+| --- | --- |
+| 1 pin I6 | `test_lbfgs_optimizer_is_built_with_the_decided_settings` asserts `defaults` tolerance_grad == tolerance_change == 0.0, history, strong_wolfe, lr, max_iter and a raised max_eval; verified it fails when `tolerance_change` is mutated to 1e-9. |
+| 2 trial points | Only ACCEPTED iterates are checked: the first closure of each segment (and Adam) strictly, parameters after every segment, the final diagnostic loss. Trial closures return their value (non-finite logged as null). Measured with injected faults: a NaN trial is survived (test), a huge finite one is survived, an inf trial makes torch return NaN parameters (test: fails loudly), a NaN at the wrong moment makes torch raise IndexError, translated to `NonFiniteLossError` (test), a non-finite head closure raises (test). Note: torch itself cannot always back off from non-finite trials, so the guarantee is "recoverable cases survive, the rest fail clearly". |
+| 3 checkpoint order | `newest_checkpoint` ranks by stage and step parsed from the name (adam < rar_before < rar_after at the same update, adam_end, lbfgs, final), ignoring forensic and unrecognised names; test with file times pointing the wrong way. |
+| 4 flock | Runbook `<VERIFY>` step with a one-line flock test; `run_training` turns ENOSYS/EOPNOTSUPP/ENOLCK into "flock is unavailable" (test); Slurm script message covers both causes. |
+| 5 forecast | Headline now ≈18 h to ≈97 h per CPU run (1.1–6.2 closures per iteration), GPU tables recomputed over the same range, first GPU smoke must time a longer L-BFGS segment; findings and this result consistent. |
+
+The smoke, resume, A1, scorecard and benchmark numbers in §4 were measured at 8e0ba6b; round 2 touches only failure paths, the checkpoint-name ordering, docs and tests (resume equivalence is re-verified by the test suite).
+
 Rejected design options: a `dtype` knob (no float32 evidence), auto-detected device, a scheduler object (the rate is a pure function of the step counter), resetting Adam moments at RAR (the plan does not ask for it).
 
 ---
@@ -150,7 +162,7 @@ Status is GREEN because every DoD item is met as written; these are the things t
 
 1. **Bouchet and Slurm are untested.** `scripts/slurm_train.sh` passed `bash -n` only (including the new `flock`, which macOS lacks); every site fact in the runbook is a `<PLACEHOLDER>`. Resolves: BOUCHET_HPC.md §2 (`nvidia-smi`, driver >= 580; if older stop and ask) and the GPU smoke.
 2. **GPU forecast is inference** (profiler FLOPs, 25 % fp64 efficiency, 10 µs launches, assumed GPU classes). Resolves: time the smoke at chunk 2,048 / 8,192 / 32,768 on the real GPU; pick one chunk size for both baselines.
-3. **CPU forecast's widest term is L-BFGS closures per iteration** (measured 1.1, 2.2 and 6.2 in three different 5–10-iteration windows). Resolves: time a longer L-BFGS segment.
+3. **CPU and GPU forecasts' widest term is L-BFGS closures per iteration** (measured 1.1, 2.2 and 6.2 in three different 5–10-iteration windows; headline range 1.1–6.2). Resolves: the first GPU smoke must time a longer L-BFGS segment (hundreds of iterations).
 4. **Bit-identical resume is shown on this machine on CPU** (8 threads and 1 thread). Another platform or a GPU may differ in the last bits; tests use a per-leaf relative 1e-10 for that.
 5. **Q-A03 (x = 0 Greeks)** is with Kieran; no scorecard code was changed.
 6. The plan's plateau check (+500 L-BFGS iterations from a copy) is not executed (now possible: no tolerance stops).
@@ -169,7 +181,7 @@ Status is GREEN because every DoD item is met as written; these are the things t
 
 > **Next action:** Gate A is cleared once the orchestrator merges A04. Before the first Phase B launch run the Bouchet checks in `docs/BOUCHET_HPC.md` (§2 `nvidia-smi` driver >= 580, GPU model, then a GPU smoke at three chunk sizes); Q-A03 (scoring Delta/KΓ at x = 0) is with Kieran.
 >
-> | Training and compute | A04: restartable Adam (plan section 3 minibatches 2,048/512/512) + RAR + whole-pool frozen L-BFGS (5,000 iterations, tolerance stops off) (`src/deep_svm/train/`, `run.py train/eval/jump-check/checkpoint-diff`); baselines R and B differ only in the x warp, seed 17, all streams derived from the run seed. The Gate A smoke run resumes bit-identically from every snapshot kind (CPU, one machine), the A1 unit Delta jump holds on smoke-trained weights, and a validation scorecard of the untrained smoke model ran on both grids against A02 labels (plumbing only). Full plan size on CPU: 0.19 s per Adam update, 11.2 s per L-BFGS closure (forecast 18–37 h per run). GPU forecast (inference) 0.5–2 h at chunk 32,768 but 3–12 h at chunk 2,048. Slurm template and runbook are untested on Bouchet. | [Smoke run](findings/smoke_run_2026-12-19.md), [Bouchet runbook](BOUCHET_HPC.md) |
+> | Training and compute | A04: restartable Adam (plan section 3 minibatches 2,048/512/512) + RAR + whole-pool frozen L-BFGS (5,000 iterations, tolerance stops off) (`src/deep_svm/train/`, `run.py train/eval/jump-check/checkpoint-diff`); baselines R and B differ only in the x warp, seed 17, all streams derived from the run seed. The Gate A smoke run resumes bit-identically from every snapshot kind (CPU, one machine), the A1 unit Delta jump holds on smoke-trained weights, and a validation scorecard of the untrained smoke model ran on both grids against A02 labels (plumbing only). Full plan size on CPU: 0.19 s per Adam update, 11.2 s per L-BFGS closure (forecast ≈18–97 h per CPU run, widest term L-BFGS closures per iteration). GPU forecast (inference) 0.5–5 h at chunk 32,768 but 3–32 h at chunk 2,048. Slurm template and runbook are untested on Bouchet. | [Smoke run](findings/smoke_run_2026-12-19.md), [Bouchet runbook](BOUCHET_HPC.md) |
 >
 > Open: confirm Bouchet driver/GPU; choose one `chunk_size` for R and B; time a long L-BFGS segment; run the plan's plateau check in Phase B.
 
@@ -184,6 +196,8 @@ Status is GREEN because every DoD item is met as written; these are the things t
 ## 9. Commits
 
 ```text
+a6de853 Harden L-BFGS failure handling and pin the stopping decision; widen the forecast
+8e0ba6b Finalize the A04 result after review fixes B1 and I1-I7
 c4ebdef Regenerate the A04 findings for minibatch Adam and the review fixes
 631984b Adam minibatches per plan section 3, derived seeds, and training-loop hardening
 812ab5c Finalize the A04 result with the final gate table and drop a redundant int()
@@ -203,24 +217,24 @@ config/baseline_b.yaml                             |  37 +
  config/baseline_r.yaml                             |  37 +
  config/training_smoke.yaml                         |  34 +
  docs/ARCHITECTURE.md                               |  15 +
- docs/BOUCHET_HPC.md                                | 158 ++++
+ docs/BOUCHET_HPC.md                                | 172 ++++
  docs/CLI.md                                        |  18 +
  docs/campaigns/2026-12-phase-a/QUESTIONS.md        |  24 +
- .../2026-12-phase-a/results/A04_result.md          | 227 ++++++
- docs/findings/smoke_run_2026-12-19.md              | 344 +++++++++
+ .../2026-12-phase-a/results/A04_result.md          | 226 ++++++
+ docs/findings/smoke_run_2026-12-19.md              | 350 ++++++++
  run.py                                             |  53 +-
- scripts/slurm_train.sh                             |  55 ++
- src/deep_svm/config.py                             | 123 +++-
+ scripts/slurm_train.sh                             |  59 ++
+ src/deep_svm/config.py                             | 123 ++-
  src/deep_svm/pipeline.py                           |  68 +-
- src/deep_svm/plotting.py                           |  69 ++
+ src/deep_svm/plotting.py                           |  70 ++
  src/deep_svm/train/__init__.py                     |   1 +
- src/deep_svm/train/checkpoint.py                   | 157 ++++
- src/deep_svm/train/evaluate.py                     | 242 +++++++
- src/deep_svm/train/loop.py                         | 732 +++++++++++++++++++
+ src/deep_svm/train/checkpoint.py                   | 189 +++++
+ src/deep_svm/train/evaluate.py                     | 242 ++++++
+ src/deep_svm/train/loop.py                         | 787 ++++++++++++++++++
  src/deep_svm/train/rar.py                          |  92 +++
  src/deep_svm/train/schedule.py                     |  21 +
  src/deep_svm/train/seeds.py                        |  38 +
- tests/test_training_smoke.py                       | 793 +++++++++++++++++++++
- 22 files changed, 3335 insertions(+), 3 deletions(-)
+ tests/test_training_smoke.py                       | 894 +++++++++++++++++++++
+ 22 files changed, 3547 insertions(+), 3 deletions(-)
 (plus this result file in the final commit)
 ```
