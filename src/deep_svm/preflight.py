@@ -33,6 +33,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -57,6 +58,8 @@ from deep_svm.train.checkpoint import (
 from deep_svm.train.evaluate import jump_table, model_from_checkpoint, score_validation
 from deep_svm.train.loop import (
     EXIT_INTERRUPTED,
+    StopFlag,
+    TrainingInterrupted,
     TrainingOutOfMemory,
     draw_batch_indices,
     enforce_determinism,
@@ -81,6 +84,7 @@ EXPECTED_LABEL_FILES = 213
 CLOSURES_PER_ITERATION = (1.1, 6.2)  # measured bounds on the Mac (A04); the GPU value is P7's
 CHUNKS = (2048, 8192, 32768, 65536)
 GEMM_N = 8192
+ADAM_WARMUP = 5
 PROJECTION_SEED = 20261220
 BATCH_STEPS = 50
 X_HEAD = {"interior": 1024, "atm": 256, "boundary": 256}
@@ -119,8 +123,8 @@ class PreflightOptions:
     device: str = "cpu"
     labels: bool = False
     partition_max_s: float | None = None
-    allow_dirty: bool = False
     lead_seconds: float = 600.0
+    p7_budget_s: float = 1200.0
     reference: Path = REFERENCE_PATH
     root: Path = ROOT
 
@@ -128,9 +132,12 @@ class PreflightOptions:
 class Board:
     """Collects check rows and prints each one as it lands (a long run shows progress)."""
 
-    def __init__(self, echo: Callable[[str], None]) -> None:
+    def __init__(
+        self, echo: Callable[[str], None], on_add: Callable[[], None] | None = None
+    ) -> None:
         self.rows: list[Check] = []
         self.echo = echo
+        self.on_add = on_add  # called after every row: preflight.json is rewritten as it grows
 
     def add(
         self,
@@ -145,6 +152,8 @@ class Board:
         row = Check(id, name, status, measured, threshold, note, data)
         self.rows.append(row)
         self.echo(row.line())
+        if self.on_add is not None:
+            self.on_add()
         return row
 
     def statuses(self, *prefixes: str) -> list[Check]:
@@ -426,17 +435,19 @@ def _p0(board: Board, opts: PreflightOptions) -> bool:
         )
     if git["source"] == "unknown":
         board.add("P0", "git tree clean", FAIL, "commit unknown", "clean tree or export-subst")
-    elif git["dirty"] is None:
+    elif git["source"] == "export-subst":
         board.add("P0", "git tree clean", PASS, f"export of {git['sha'][:12]}", "pinned export")
     else:
-        status = PASS if not git["dirty"] else (WARN if opts.allow_dirty else FAIL)
+        # --allow-dirty belongs to `train` only: a preflight from a dirty tree proves nothing about
+        # the commit the runs will cite, so it is always a FAIL.
+        status = PASS if git["dirty"] is False else FAIL
         board.add(
             "P0",
             "git tree clean",
             status,
             f"{git['sha'][:12]} dirty={git['dirty']}",
             "dirty == False",
-            "allowed by --allow-dirty" if git["dirty"] and opts.allow_dirty else "",
+            "",
         )
     glibc = provenance.glibc_version()
     ok = provenance.glibc_at_least((2, 28))
@@ -916,19 +927,22 @@ def _p6(board: Board, opts: PreflightOptions, results: dict[str, Any]) -> int | 
     adam_cfg = cfg.model_copy(
         update={
             "chunk_size": best.chunk,
-            "adam": cfg.adam.model_copy(update={"steps": 20}),
+            "adam": cfg.adam.model_copy(update={"steps": ADAM_WARMUP + 20}),
             "lbfgs": cfg.lbfgs.model_copy(update={"iterations": 0}),
-            "validation_every": 20,
+            "validation_every": 1000,
         }
     )
     adam_dir = opts.run_dir_parent / "p6_adam"
     shutil.rmtree(adam_dir, ignore_errors=True)
-    summary = run_training(adam_cfg, adam_dir).summary
-    adam_s = summary["wall"]["adam_s"] / 20
+    run_training(adam_cfg, adam_dir)
+    # Five warm-up updates (cuBLAS/autograd setup, allocator growth) are excluded: the rate is the
+    # elapsed time between the end of update 5 and the end of update 25, 20 updates.
+    adam_hist = json.loads((adam_dir / "history.json").read_text())["adam"]
+    adam_s = (adam_hist[-1]["elapsed_s"] - adam_hist[ADAM_WARMUP - 1]["elapsed_s"]) / 20
     shutil.rmtree(adam_dir, ignore_errors=True)
     board.add(
         "P6",
-        f"20 Adam updates at chunk {best.chunk}",
+        f"20 Adam updates after {ADAM_WARMUP} warm-up updates, chunk {best.chunk}",
         PASS,
         f"{adam_s:.4f} s/update",
         "informational",
@@ -962,43 +976,88 @@ def _p6(board: Board, opts: PreflightOptions, results: dict[str, Any]) -> int | 
     return best.chunk
 
 
+def _signal_at_budget(budget_s: float, cancel: threading.Event) -> None:
+    """After ``budget_s`` send SIGUSR1 to this process, but only once the training loop's handler
+    is installed: before that the signal's default action would kill the preflight."""
+    if cancel.wait(budget_s):
+        return
+    while not cancel.wait(0.01):
+        if isinstance(signal.getsignal(signal.SIGUSR1), StopFlag):
+            os.kill(os.getpid(), signal.SIGUSR1)
+            return
+
+
 def _p7(board: Board, opts: PreflightOptions, results: dict[str, Any], chunk: int) -> None:
-    """A long L-BFGS segment on baseline R at the chosen chunk: the number P8's forecast needs."""
+    """A long L-BFGS stretch on baseline R at the chosen chunk: the number P8's forecast needs.
+
+    Runs 200 Adam updates and 250 L-BFGS iterations in segments of 50 (so a wall budget can stop
+    it at a safe point), or less if ``opts.p7_budget_s`` runs out: a timer sends SIGUSR1 to this
+    process, the loop checkpoints and raises ``TrainingInterrupted``, and the rates are measured on
+    what finished (WARN). The 4% head-closure overhead of 5 segments instead of 1 only makes the
+    measured closures/iteration slightly conservative.
+    """
     cfg = train_config(BASELINE, opts.root)
     long = cfg.model_copy(
         update={
             "device": opts.device,
             "chunk_size": chunk,
             "adam": cfg.adam.model_copy(update={"steps": 200}),
-            "lbfgs": cfg.lbfgs.model_copy(update={"iterations": 250, "segment": 250}),
+            "lbfgs": cfg.lbfgs.model_copy(update={"iterations": 250, "segment": 50}),
             "validation_every": 100,
         }
     )
     run = opts.run_dir_parent / "p7_long_segment"
     shutil.rmtree(run, ignore_errors=True)
-    summary = run_training(long, run).summary
-    lb = summary["lbfgs"]
-    cpi = lb["closure_evaluations"] / max(lb["iterations"], 1)
-    s_closure = summary["wall"]["lbfgs_s"] / max(lb["closure_evaluations"], 1)
-    payload = load_checkpoint(run / "ckpt_final.pt")
+    cancel = threading.Event()
+    timer = threading.Thread(target=_signal_at_budget, args=(opts.p7_budget_s, cancel), daemon=True)
+    timer.start()
+    stopped = False
+    try:
+        run_training(long, run)
+    except TrainingInterrupted:
+        stopped = True
+    finally:
+        cancel.set()
+        timer.join()
+    final = run / "ckpt_final.pt"
+    payload = load_checkpoint(final if final.exists() else run / "ckpt_latest.pt")
+    counters = payload["counters"]
+    iterations, closures = counters["lbfgs_iterations"], counters["lbfgs_closures"]
+    if iterations == 0 or closures == 0:
+        board.add(
+            "P7",
+            "L-BFGS rate",
+            FAIL,
+            f"budget {opts.p7_budget_s:.0f} s ran out before one L-BFGS iteration finished",
+            ">= 1 iteration",
+            "raise --p7-budget-s",
+        )
+        return
+    cpi = closures / iterations
+    s_closure = payload["timings"]["lbfgs_s"] / closures
     start = time.perf_counter()
     save_checkpoint(run / "ckpt_timing_probe.pt", payload)
     write_s = time.perf_counter() - start
     peak = max((seg.get("gpu_peak_mb") or 0.0) for seg in payload["lbfgs_segments"])
     board.add(
         "P7",
-        f"{lb['iterations']} L-BFGS iterations at chunk {chunk}",
-        PASS,
+        f"{iterations} L-BFGS iterations at chunk {chunk}",
+        WARN if stopped else PASS,
         f"{cpi:.2f} closures/iteration, {s_closure:.3f} s/closure, "
         f"checkpoint write {write_s:.2f} s, "
         f"peak {peak / 1024:.2f} GiB",
         "informational (measured Mac range 1.1-6.2 closures/iteration)",
+        f"stopped by the {opts.p7_budget_s:.0f} s budget after {iterations} of 250 iterations; "
+        "rates measured on what finished"
+        if stopped
+        else "",
     )
     results.update(
         closures_per_iteration=cpi,
         s_per_closure=s_closure,
         checkpoint_write_s=write_s,
         lbfgs_peak_mb=peak,
+        p7_iterations=iterations,
     )
     shutil.rmtree(run, ignore_errors=True)
 
@@ -1061,21 +1120,32 @@ def _p8(board: Board, opts: PreflightOptions, results: dict[str, Any]) -> dict[s
         else "exceeds the partition limit: rely on SIGUSR1 self-requeue (scripts/slurm_train.sh)",
     )
     seg_iter = 250
-    seg_seconds = seg_iter * results["closures_per_iteration"] * sc7
-    seg_seconds_hi = seg_iter * FORECAST_CPI_BOUNDS[1] * sc7
-    safe_segment = max(1, int(0.8 * opts.lead_seconds / (FORECAST_CPI_BOUNDS[1] * sc7)))
+    write_s = float(results.get("checkpoint_write_s", 0.0))
+    seg_seconds = seg_iter * results["closures_per_iteration"] * sc7 + write_s
+    seg_seconds_hi = seg_iter * FORECAST_CPI_BOUNDS[1] * sc7 + write_s
+    # The signal lead must cover the longest stretch between safe points: one segment at the
+    # upper closures-per-iteration bound plus the checkpoint write that ends it.
+    required_lead = math.ceil(seg_seconds_hi)
+    safe_segment = max(1, int((0.8 * opts.lead_seconds - write_s) / (FORECAST_CPI_BOUNDS[1] * sc7)))
+    segment_fits = seg_seconds_hi <= opts.lead_seconds
+    # Without self-requeue a late signal only costs a manual resubmit (WARN). WITH self-requeue
+    # the job relies on the signal: a USR1 that lands mid-segment means TIMEOUT, which Slurm
+    # does not requeue, so that combination must not be a GO.
+    seg_status = PASS if segment_fits else (WARN if fits else FAIL)
     board.add(
         "P8",
-        f"one {seg_iter}-iteration L-BFGS segment vs the {opts.lead_seconds:.0f} s signal lead",
-        PASS if seg_seconds_hi <= opts.lead_seconds else WARN,
-        f"{seg_seconds:.0f} s measured rate, {seg_seconds_hi:.0f} s at 6.2 closures/it",
+        f"one {seg_iter}-iteration L-BFGS segment + checkpoint write vs the "
+        f"{opts.lead_seconds:.0f} s signal lead",
+        seg_status,
+        f"{seg_seconds:.0f} s measured rate, {seg_seconds_hi:.0f} s at 6.2 closures/it "
+        f"(includes {write_s:.1f} s checkpoint write)",
         f"<= {opts.lead_seconds:.0f} s",
         ""
-        if seg_seconds_hi <= opts.lead_seconds
+        if segment_fits
         else "a SIGUSR1 can wait up to one segment: raise #SBATCH --signal lead to >= "
-        f"{math.ceil(seg_seconds_hi)} s "
-        f"or set lbfgs.segment <= {safe_segment} "
-        "in BOTH baselines (trajectory-neutral, tested)",
+        f"{required_lead} s or set lbfgs.segment <= {safe_segment} "
+        "in BOTH baselines (trajectory-exact, tested)"
+        + ("" if fits else "; self-requeue is needed, so this is a NO-GO until one is applied"),
     )
     gpu = provenance.gpu_properties(_device(opts))
     return {
@@ -1086,6 +1156,8 @@ def _p8(board: Board, opts: PreflightOptions, results: dict[str, Any]) -> dict[s
         "forecast_bounds": [_fmt_duration(low), _fmt_duration(high)],
         "recommended_time": _fmt_duration(recommended),
         "self_requeue_needed": not fits,
+        "required_signal_lead_s": required_lead,
+        "safe_lbfgs_segment": safe_segment,
     }
 
 
@@ -1206,6 +1278,30 @@ def _p10(board: Board, opts: PreflightOptions, run: Path | None) -> None:
 # -------------------------------------------------------------------------------------- driver
 
 
+def go_line(decision: dict[str, Any]) -> str:
+    """The one-line GO verdict. States the signal lead and segment when self-requeue is needed."""
+    line = (
+        f'PREFLIGHT GO chunk_size={decision["chunk_size"]} gpu="{decision["gpu"]}" '
+        f"forecast_R={decision['forecast_R']} forecast_B={decision['forecast_B']} "
+        f"recommended_time={decision['recommended_time']}"
+    )
+    if decision["self_requeue_needed"]:
+        line += (
+            f" self_requeue=needed signal_lead>={decision['required_signal_lead_s']}s "
+            f"max_lbfgs_segment={decision['safe_lbfgs_segment']}"
+        )
+    return line
+
+
+def _write_json(path: Path, report: dict[str, Any]) -> None:
+    """Atomic write (temp file then replace) so a reader never sees half a report."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
+        json.dumps(report, indent=2, allow_nan=False, sort_keys=True, default=str), encoding="utf-8"
+    )
+    os.replace(tmp, path)
+
+
 def _guarded(board: Board, id: str, name: str, fn: Callable[[], Any], det_errors: list[str]) -> Any:
     """Run one check; a crash in it becomes a FAIL row instead of losing the other results.
 
@@ -1216,6 +1312,8 @@ def _guarded(board: Board, id: str, name: str, fn: Callable[[], Any], det_errors
         return fn()
     except TrainingOutOfMemory as exc:
         board.add(id, name, FAIL, f"out of memory: {exc}", "completes")
+    except subprocess.TimeoutExpired as exc:
+        board.add(id, name, FAIL, f"timed out after {exc.timeout:.0f} s", "completes in time")
     except (OSError, ValueError, RuntimeError, KeyError, ArithmeticError) as exc:
         if "eterministic" in str(exc):
             det_errors.append(f"{id}: {str(exc).splitlines()[0]}")
@@ -1234,10 +1332,22 @@ def run_preflight(opts: PreflightOptions, echo: Callable[[str], None] = print) -
     started = time.perf_counter()
     opts.out.mkdir(parents=True, exist_ok=True)
     opts.run_dir_parent.mkdir(parents=True, exist_ok=True)
-    board = Board(echo)
     gpu = opts.device == "cuda"
     det_errors: list[str] = []
     results: dict[str, Any] = {}
+
+    def snapshot() -> None:
+        """Rewrite preflight.json after every row: a crash or a scancel keeps what ran."""
+        partial = {
+            "final": None,
+            "device": opts.device,
+            "elapsed_s": time.perf_counter() - started,
+            "measurements": results,
+            "rows": [vars(r) for r in board.rows],
+        }
+        _write_json(opts.out / "preflight.json", partial)
+
+    board = Board(echo, snapshot)
     echo(f"deep-svm preflight: device={opts.device} started {time.strftime('%Y-%m-%d %H:%M:%S')}")
     usable = _p0(board, opts)
     if gpu and usable:
@@ -1355,11 +1465,7 @@ def run_preflight(opts: PreflightOptions, echo: Callable[[str], None] = print) -
     elif decision is None:
         final = "PREFLIGHT NO-GO: no chunk size or forecast was produced"
     else:
-        final = (
-            f"PREFLIGHT GO chunk_size={decision['chunk_size']} gpu={decision['gpu']} "
-            f"forecast_R={decision['forecast_R']} forecast_B={decision['forecast_B']} "
-            f"recommended_time={decision['recommended_time']}"
-        )
+        final = go_line(decision)
     report = {
         "final": final,
         "device": opts.device,
@@ -1371,13 +1477,11 @@ def run_preflight(opts: PreflightOptions, echo: Callable[[str], None] = print) -
             config_sha256=config_fingerprint(_smoke_config(opts)),
             config_path=None,
             device=_device(opts),
-            allow_dirty=opts.allow_dirty,
+            allow_dirty=False,
             root=opts.root,
         ),
     }
-    (opts.out / "preflight.json").write_text(
-        json.dumps(report, indent=2, allow_nan=False, sort_keys=True, default=str), encoding="utf-8"
-    )
+    _write_json(opts.out / "preflight.json", report)
     echo(f"preflight.json written to {opts.out / 'preflight.json'} ({elapsed:.0f} s)")
     echo(final)
     return report

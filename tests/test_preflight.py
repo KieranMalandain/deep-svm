@@ -191,7 +191,7 @@ def test_a_wrong_reference_is_a_no_go_with_exit_code_1(tiny_world):
     tiny_world.reference.write_text(json.dumps(ref), encoding="utf-8")
     lines: list[str] = []
     code = run_preflight_command(
-        tiny_world.out, tiny_world.run_dir_parent, "cpu", False, None, 600.0, False, None,
+        tiny_world.out, tiny_world.run_dir_parent, "cpu", False, None, 600.0, None,
         lines.append, tiny_world.reference,
     )  # fmt: skip
     assert code == 1
@@ -199,7 +199,8 @@ def test_a_wrong_reference_is_a_no_go_with_exit_code_1(tiny_world):
     assert "batch-index checksums" in lines[-1]
 
 
-def test_a_dirty_tree_fails_p0_unless_allowed(tiny_world, monkeypatch: pytest.MonkeyPatch):
+def test_a_dirty_tree_always_fails_p0(tiny_world, monkeypatch: pytest.MonkeyPatch):
+    """--allow-dirty belongs to `train`; a preflight from a dirty tree is a FAIL (spec P0)."""
     _write_reference(tiny_world)
     monkeypatch.setattr(
         provenance,
@@ -209,10 +210,15 @@ def test_a_dirty_tree_fails_p0_unless_allowed(tiny_world, monkeypatch: pytest.Mo
     board = preflight.Board(lambda line: None)
     preflight._p0(board, tiny_world)
     assert [r.status for r in board.rows if r.name == "git tree clean"] == ["FAIL"]
+    assert not hasattr(tiny_world, "allow_dirty")
+    monkeypatch.setattr(
+        provenance,
+        "git_state",
+        lambda root=ROOT: {"source": "git", "sha": "d" * 40, "dirty": None, "describe": "t"},
+    )
     board = preflight.Board(lambda line: None)
-    allowed = dataclasses.replace(tiny_world, allow_dirty=True)
-    preflight._p0(board, allowed)
-    assert [r.status for r in board.rows if r.name == "git tree clean"] == ["WARN"]
+    preflight._p0(board, tiny_world)  # `git status` failed: cannot show the tree clean
+    assert [r.status for r in board.rows if r.name == "git tree clean"] == ["FAIL"]
 
 
 def test_cuda_requested_without_cuda_is_a_no_go_and_never_a_go(tiny_world):
@@ -280,3 +286,136 @@ def test_p10_with_labels_verifies_213_files_and_scores_the_smoke_checkpoint(tiny
 
 def test_tiny_training_helpers_are_shared_with_the_smoke_tests():
     assert _smoke.TINY["seed"] == 7  # guards the import the A06 tests rely on
+
+
+# ------------------------------------------------------------------------------- review round
+
+
+def _results(sc: float, write_s: float, cpi: float = 2.0) -> dict[str, Any]:
+    return {
+        "chunk": 8192,
+        "closures_per_iteration": cpi,
+        "adam_s_per_update": 0.1,
+        "rar_s": 10.0,
+        "s_per_closure": sc,
+        "checkpoint_write_s": write_s,
+    }
+
+
+def test_self_requeue_with_a_segment_that_misses_the_signal_lead_is_a_no_go(tiny_world):
+    """I-1: segment at 6.2 closures/it plus the checkpoint write must fit the lead, exactly.
+
+    250 x 6.2 x 0.3 = 465 s. With a 100 s write: 565 <= 600 passes; with 140 s: 605 > 600 fails.
+    """
+    needs_requeue = dataclasses.replace(tiny_world, partition_max_s=1.0, lead_seconds=600.0)
+    ok = preflight.Board(lambda line: None)
+    decision = preflight._p8(ok, needs_requeue, _results(0.3, 100.0))
+    seg = [r for r in ok.rows if "segment" in r.name][0]
+    assert seg.status == "PASS" and decision is not None and decision["self_requeue_needed"]
+    line = preflight.go_line(decision)
+    assert line.startswith("PREFLIGHT GO ") and "self_requeue=needed signal_lead>=565s" in line
+    assert f"max_lbfgs_segment={decision['safe_lbfgs_segment']}" in line
+
+    bad = preflight.Board(lambda line: None)
+    decision = preflight._p8(bad, needs_requeue, _results(0.3, 140.0))
+    seg = [r for r in bad.rows if "segment" in r.name][0]
+    assert seg.status == "FAIL" and "NO-GO" in seg.note and "605 s" in seg.measured
+    assert decision is not None and decision["required_signal_lead_s"] == 605
+    # The largest safe segment really fits: (0.8 x lead - write) / (6.2 x s/closure) iterations.
+    n = decision["safe_lbfgs_segment"]
+    assert n * 6.2 * 0.3 + 140.0 <= 600.0 and n == int((480 - 140) / (6.2 * 0.3))
+
+    # Without self-requeue a late signal only costs a manual resubmit: WARN, not FAIL.
+    plain = preflight.Board(lambda line: None)
+    preflight._p8(plain, dataclasses.replace(tiny_world, lead_seconds=600.0), _results(0.3, 140.0))
+    assert [r.status for r in plain.rows if "segment" in r.name] == ["WARN"]
+
+
+def test_a_failing_segment_check_turns_the_final_line_into_no_go(tiny_world, monkeypatch):
+    _write_reference(tiny_world)
+    gpu_opts = dataclasses.replace(tiny_world, partition_max_s=1.0)
+    board = preflight.Board(lambda line: None)
+    preflight._p8(board, gpu_opts, _results(0.3, 140.0))
+    assert any(r.status == "FAIL" for r in board.rows)  # run_preflight maps any FAIL to NO-GO
+
+
+def test_go_line_quotes_the_gpu_name():
+    decision = {
+        "chunk_size": 8192, "gpu": "NVIDIA H100 80GB HBM3", "forecast_R": "01:00:00",
+        "forecast_B": "01:00:00", "recommended_time": "02:00:00", "self_requeue_needed": False,
+    }  # fmt: skip
+    assert 'gpu="NVIDIA H100 80GB HBM3" forecast_R=' in preflight.go_line(decision)
+    assert "self_requeue" not in preflight.go_line(decision)
+
+
+def test_preflight_json_is_rewritten_after_every_check(tiny_world, monkeypatch):
+    """I-3: a crash or scancel mid-run keeps every row that finished."""
+    _write_reference(tiny_world)
+    seen: dict[str, Any] = {}
+
+    def spy(board: Any, opts: Any) -> None:
+        stored = json.loads((opts.out / "preflight.json").read_text())
+        seen["final"], seen["rows"] = stored["final"], len(stored["rows"])
+        raise KeyError("simulated crash inside a check")
+
+    monkeypatch.setattr(preflight, "_p9", spy)
+    lines: list[str] = []
+    preflight.run_preflight(tiny_world, lines.append)
+    assert seen["final"] is None and seen["rows"] > 15  # P0-P5 already on disk, run unfinished
+    assert not (tiny_world.out / "preflight.json.tmp").exists()
+
+
+def test_a_subprocess_timeout_is_a_fail_row_not_a_crash(tiny_world, monkeypatch):
+    import subprocess
+
+    _write_reference(tiny_world)
+
+    def slow(board: Any, opts: Any) -> None:
+        raise subprocess.TimeoutExpired("run.py train", 600)
+
+    monkeypatch.setattr(preflight, "_p9", slow)
+    lines: list[str] = []
+    report = preflight.run_preflight(tiny_world, lines.append)
+    assert lines[-1].startswith("PREFLIGHT NO-GO: ") and "P9" in lines[-1]
+    assert any(r["id"] == "P9" and "timed out after 600 s" in r["measured"] for r in report["rows"])
+
+
+def _p7_world(tiny_world, monkeypatch, budget: float):
+    from deep_svm.train import loop
+
+    opts = dataclasses.replace(tiny_world, p7_budget_s=budget)
+    return opts, loop
+
+
+def test_p7_budget_stops_at_a_safe_point_and_measures_what_finished(tiny_world, monkeypatch):
+    import signal as signal_module
+
+    opts, loop = _p7_world(tiny_world, monkeypatch, 1e9)
+    save = loop._Run.save
+
+    def after_first_segment(self, name, **kwargs):
+        path = save(self, name, **kwargs)
+        if name == "lbfgs_000050":  # stands in for the wall budget expiring
+            signal_module.raise_signal(signal_module.SIGUSR1)
+        return path
+
+    monkeypatch.setattr(loop._Run, "save", after_first_segment)
+    board, results = preflight.Board(lambda line: None), {}
+    preflight._p7(board, opts, results, chunk=64)
+    row = board.rows[-1]
+    assert row.status == "WARN" and "stopped by the" in row.note
+    assert results["p7_iterations"] == 50 and results["closures_per_iteration"] >= 1.0
+
+
+def test_p7_budget_that_expires_before_any_lbfgs_iteration_is_a_fail(tiny_world):
+    board = preflight.Board(lambda line: None)
+    preflight._p7(board, dataclasses.replace(tiny_world, p7_budget_s=0.0), {}, chunk=64)
+    assert board.rows[-1].status == "FAIL" and "budget" in board.rows[-1].measured
+
+
+def test_p6_adam_timing_excludes_warm_up(tiny_world):
+    board, results = preflight.Board(lambda line: None), {}
+    preflight._p6(board, tiny_world, results)
+    names = [r.name for r in board.rows if "Adam" in r.name]
+    assert names and f"after {preflight.ADAM_WARMUP} warm-up" in names[0]
+    assert results["adam_s_per_update"] > 0

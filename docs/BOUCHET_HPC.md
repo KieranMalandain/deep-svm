@@ -116,11 +116,11 @@ values into the `scripts/slurm_train.sh` placeholders once.
 ```bash
 mkdir -p <SCRATCH>/deep-svm/{runs,logs,preflight}
 srun --account=<ACCOUNT> --partition=<GPU_PARTITION> --gres=gpu:<GPU_TYPE>:1 --cpus-per-task=<CPUS> \
-     --mem=<MEMORY> --time=01:00:00 \
+     --mem=<MEMORY> --time=02:00:00 \
   env CUBLAS_WORKSPACE_CONFIG=:4096:8 \
   uv run --frozen --no-sync python run.py preflight \
      --out <SCRATCH>/deep-svm/preflight --run-dir-parent <SCRATCH>/deep-svm/runs \
-     --partition-max <PARTITION_TIME_LIMIT> [--labels]
+     --partition-max <PARTITION_TIME_LIMIT> [--p7-budget-s 1200] [--labels]
 ```
 
 It prints one row per check (PASS, WARN, FAIL or SKIP, the measured value and the threshold) and
@@ -145,9 +145,10 @@ Mac, from a clean tree, float64 CPU.
 | P9 | SIGUSR1 to a running smoke: checkpoint, exit 75, bit-identical resume | any step |
 | P10 | only with `--labels`: `label-verify` and a scored smoke checkpoint | 213 files and manifest `d2af7b87…` not reproduced |
 
-**GO** needs no FAIL anywhere, a chosen chunk size and a forecast. Every WARN is listed before the
-last line. If the forecast exceeds `--partition-max`, the run relies on SIGUSR1 self-requeue, which
-is what `scripts/slurm_train.sh` does. A FAIL is a stop: fix it or ask.
+`preflight.json` is rewritten after every check, so a `scancel` or a crash keeps what ran. P7 has a wall budget (`--p7-budget-s`, default 1200 s); if it runs out the rates are measured on what finished and P7 WARNs.
+
+**GO** needs no FAIL anywhere, a chosen chunk size and a forecast. If the forecast exceeds `--partition-max` the run depends on SIGUSR1 self-requeue, so P8 then also requires one L-BFGS segment (at 6.2 closures/iteration, plus the measured checkpoint write) to fit the `--signal` lead: otherwise it is a FAIL (NO-GO) naming the lead to request and the largest safe `lbfgs.segment`; when it passes, the GO line still states `self_requeue=needed signal_lead>=…s max_lbfgs_segment=…`. Every WARN is listed before the
+last line. A FAIL is a stop: fix it or ask. `--allow-dirty` applies to `train` only: a preflight from a dirty tree always FAILs.
 
 ## 5. Submit R and B together
 

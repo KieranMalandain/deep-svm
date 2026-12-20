@@ -173,10 +173,10 @@ def run_preflight_command(
     labels: bool,
     partition_max: str | None,
     lead_seconds: float,
-    allow_dirty: bool,
     write_reference: Path | None,
     echo: Callable[[str], None],
     reference: Path | None = None,
+    p7_budget_s: float = 1200.0,
 ) -> int:
     """Run the preflight (or write its Mac reference). Returns the process exit code."""
     from deep_svm import preflight
@@ -189,8 +189,8 @@ def run_preflight_command(
         device=device,
         labels=labels,
         partition_max_s=None if partition_max is None else preflight.parse_duration(partition_max),
-        allow_dirty=allow_dirty,
         lead_seconds=lead_seconds,
+        p7_budget_s=p7_budget_s,
         reference=reference or preflight.REFERENCE_PATH,
     )
     if write_reference is not None:

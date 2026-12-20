@@ -212,7 +212,9 @@ def preflight(
     labels: bool = typer.Option(False, help="Also run P10 (label-verify, scored smoke)."),
     partition_max: str | None = typer.Option(None, help="Partition time limit, e.g. 3-00:00:00."),
     lead_seconds: float = typer.Option(600.0, help="The #SBATCH --signal lead time in seconds."),
-    allow_dirty: bool = typer.Option(False, help="Downgrade a dirty git tree from FAIL to WARN."),
+    p7_budget_s: float = typer.Option(
+        1200.0, help="Wall budget of P7 (long L-BFGS stretch); on expiry it measures what ran."
+    ),
     reference: Path | None = typer.Option(
         None, help="Mac reference JSON for P3/P5 (default: the committed A06 reference)."
     ),
@@ -223,8 +225,8 @@ def preflight(
     """One go/no-go for the first GPU session: checks P0-P10, ends in GO, NO-GO or MAC-DRY-RUN."""
     try:
         code = run_preflight_command(
-            out, run_dir_parent, device, labels, partition_max, lead_seconds, allow_dirty,
-            write_reference, typer.echo, reference,
+            out, run_dir_parent, device, labels, partition_max, lead_seconds,
+            write_reference, typer.echo, reference, p7_budget_s,
         )  # fmt: skip
     except (OSError, ValueError) as exc:
         typer.echo(str(exc), err=True)
