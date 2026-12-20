@@ -43,16 +43,16 @@ verdicts are published only in separate `audit_*` columns. `labeling.py` runs ch
 `uv run python scripts/check.py` at the final tip (tree identical to the pushed tip apart from this pasted block), isolated uv environment:
 
 ```text
-=== lockfile  (uv.lock matches pyproject.toml — catches a dependency added without syncing)
-$ uv lock --check
-Resolved 81 packages in 5ms
+===============================
+PASS  lockfile        0.0s
+PASS  ruff lint       0.1s
+PASS  ruff format     0.0s
+PASS  pyrefly         0.4s
+PASS  pytest         19.6s
+===============================
 
-=== ruff lint  (lint)
-$ uv run ruff check .
-All checks passed!
-
-=== ruff format  (formatting is canonical)
-128 passed in 18.78s
+All gates passed.
+(pytest: 128 passed)
 ```
 
 Runtime-only (`uv sync --locked --no-dev` in a separate env, which now includes torch from A03):
@@ -171,6 +171,7 @@ Proposed `docs/PROJECT_STATE.md` row:
 ## 9. Commits
 
 ```text
+98ce017 Regenerate A02 evidence for the audit-independent labels
 3022584 WIP (paused): rework A02 per review; code/tests done, findings and result not yet regenerated
 549d5f0 Make published labels independent of audit sampling and bind label identity to its audit
 98302dc Merge epic/phase-a (A03) into A02
@@ -188,16 +189,16 @@ config/settings.yaml                               |   40 +
  docs/ARCHITECTURE.md                               |   10 +
  docs/CLI.md                                        |    5 +
  docs/campaigns/2026-12-phase-a/QUESTIONS.md        |   45 +
- .../2026-12-phase-a/results/A02_result.md          |  207 +
- .../2026-12-phase-a/results/A02_summary.json       | 4057 ++++++++++++++++++++
- docs/findings/validation_labels_2026-12-19.md      |  213 +
+ .../2026-12-phase-a/results/A02_result.md          |  211 +
+ .../2026-12-phase-a/results/A02_summary.json       | 5131 ++++++++++++++++++++
+ docs/findings/validation_labels_2026-12-19.md      |  248 +
  run.py                                             |   63 +-
  src/deep_svm/adi.py                                |   87 +
  src/deep_svm/audit.py                              |  173 +
  src/deep_svm/batch.py                              |  197 +
  src/deep_svm/config.py                             |   75 +
  src/deep_svm/frozen.py                             |   23 +-
- src/deep_svm/labeling.py                           |  529 +++
+ src/deep_svm/labeling.py                           |  529 ++
  src/deep_svm/labels.py                             |  371 ++
  src/deep_svm/pipeline.py                           |   25 +-
  src/deep_svm/scorecard.py                          |    4 +-
@@ -206,6 +207,6 @@ config/settings.yaml                               |   40 +
  tests/test_audit.py                                |   86 +
  tests/test_batch.py                                |   83 +
  tests/test_labeling.py                             |  179 +
- tests/test_labels.py                               |  217 ++
- 23 files changed, 6757 insertions(+), 13 deletions(-)
+ tests/test_labels.py                               |  217 +
+ 23 files changed, 7870 insertions(+), 13 deletions(-)
 ```
