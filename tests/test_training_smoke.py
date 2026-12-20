@@ -18,6 +18,7 @@ missed RAR event, RNG or optimizer state) changes weights by O(lr), ~1e-3 relati
 from __future__ import annotations
 
 import copy
+import math
 from pathlib import Path
 from typing import Any
 
@@ -719,7 +720,8 @@ def test_nonfinite_loss_fails_loudly_with_a_forensic_checkpoint(tmp_path: Path, 
     assert "nonfinite" not in newest_checkpoint(tmp_path).name  # type: ignore[union-attr]
 
 
-def test_nonfinite_loss_in_lbfgs_is_caught_too(tmp_path: Path, monkeypatch):
+def _poison_from(monkeypatch, first: int, last: int | None, value: float) -> dict[str, int]:
+    """Make ``evaluate_loss`` return ``total * value`` for calls first..last (1-based)."""
     import deep_svm.train.loop as loop
 
     real = loop.evaluate_loss
@@ -728,14 +730,113 @@ def test_nonfinite_loss_in_lbfgs_is_caught_too(tmp_path: Path, monkeypatch):
     def poisoned(*args: Any, **kwargs: Any):
         parts = real(*args, **kwargs)
         calls["n"] += 1
-        if calls["n"] == 6 + 2:  # six Adam updates, then the second L-BFGS closure
-            return LossParts(parts.total * float("inf"), parts.interior, parts.boundary, parts.atm)
+        if calls["n"] >= first and (last is None or calls["n"] <= last):
+            return LossParts(parts.total * value, parts.interior, parts.boundary, parts.atm)
         return parts
 
     monkeypatch.setattr(loop, "evaluate_loss", poisoned)
-    with pytest.raises(NonFiniteLossError, match=r"lbfgs"):
+    return calls
+
+
+def test_a_transient_nonfinite_lbfgs_trial_point_does_not_abort(tmp_path: Path, monkeypatch):
+    """A line-search TRIAL point may be inf; strong Wolfe backs off, so the run must go on."""
+    # Calls 1-6 Adam, 7 the first segment head (accepted iterate), 8 a trial point.
+    _poison_from(monkeypatch, 8, 8, float("nan"))
+    summary = run_training(tiny(), tmp_path).summary
+    assert summary["lbfgs"]["iterations"] == 4 and summary["stage"] == "done"
+    log = load_checkpoint(tmp_path / "ckpt_final.pt")["lbfgs_log"]
+    assert any(row[1] is None for row in log)  # the trial is logged as null, not dropped
+    assert all(math.isfinite(v) for v in summary["phases"]["final"].values())
+
+
+def test_a_nonfinite_trial_that_breaks_torchs_line_search_is_a_clear_error(
+    tmp_path: Path, monkeypatch
+):
+    """Measured: a NaN at the 9th call makes torch's strong-Wolfe raise IndexError internally."""
+    _poison_from(monkeypatch, 9, 9, float("nan"))
+    with pytest.raises(NonFiniteLossError, match="line search failed after a non-finite trial"):
         run_training(tiny(), tmp_path)
     assert list(tmp_path.glob("ckpt_nonfinite_lbfgs_*.pt"))
+
+
+def test_an_infinite_trial_that_poisons_the_iterate_fails_loudly(tmp_path: Path, monkeypatch):
+    """Measured: an inf trial makes torch's interpolation return NaN parameters (accepted)."""
+    _poison_from(monkeypatch, 8, 8, float("inf"))
+    with pytest.raises(NonFiniteLossError, match="accepted iterate is NaN/inf"):
+        run_training(tiny(), tmp_path)
+
+
+def test_a_nonfinite_accepted_lbfgs_iterate_fails_loudly(tmp_path: Path, monkeypatch):
+    # Every closure after the first L-BFGS head is NaN: torch can only "accept" garbage.
+    _poison_from(monkeypatch, 8, None, float("nan"))
+    with pytest.raises(NonFiniteLossError, match=r"lbfgs|accepted|final"):
+        run_training(tiny(), tmp_path)
+    assert list(tmp_path.glob("ckpt_nonfinite_*.pt"))
+    assert "nonfinite" not in newest_checkpoint(tmp_path).name  # type: ignore[union-attr]
+
+
+def test_a_nonfinite_head_closure_is_an_accepted_iterate_failure(tmp_path: Path, monkeypatch):
+    """The first closure of a segment is at an accepted iterate and is checked immediately."""
+    _poison_from(monkeypatch, 7, 7, float("inf"))
+    with pytest.raises(NonFiniteLossError, match=r"lbfgs at step 0"):
+        run_training(tiny(), tmp_path)
+
+
+def test_lbfgs_optimizer_is_built_with_the_decided_settings():
+    """I6 is a decision, not a default: tolerance stops are off for every run."""
+    from deep_svm.train.loop import _lbfgs
+
+    cfg = tiny()
+    opt = _lbfgs(_tiny_model(), cfg)
+    d = opt.defaults
+    assert d["tolerance_grad"] == 0.0 and d["tolerance_change"] == 0.0
+    assert d["history_size"] == cfg.lbfgs.history == 5
+    assert d["line_search_fn"] == "strong_wolfe" and d["lr"] == 1.0
+    assert d["max_iter"] == cfg.lbfgs.segment
+    assert d["max_eval"] > 5 * d["max_iter"] // 4  # torch's default cap would truncate
+
+
+def test_lock_on_a_filesystem_without_flock_is_a_clear_error(tmp_path: Path, monkeypatch):
+    import errno
+    import fcntl
+
+    def unsupported(*args: Any, **kwargs: Any):
+        raise OSError(errno.ENOSYS, "Function not implemented")
+
+    monkeypatch.setattr(fcntl, "flock", unsupported)
+    with pytest.raises(ValueError, match="flock is unavailable"):
+        run_training(tiny(), tmp_path)
+
+
+def test_newest_checkpoint_orders_by_name_not_by_file_time(tmp_path: Path):
+    import os
+
+    names = [
+        "adam_000002", "adam_000004", "rar_before_000003", "rar_after_000003",
+        "rar_before_000006", "rar_after_000006", "adam_end", "lbfgs_000002", "lbfgs_000010",
+        "final",
+    ]  # fmt: skip
+    for name in names:
+        (tmp_path / f"ckpt_{name}.pt").write_bytes(b"x")
+    (tmp_path / "ckpt_nonfinite_adam_000099.pt").write_bytes(b"x")
+    (tmp_path / "ckpt_junk.pt").write_bytes(b"x")
+    # Times that point the WRONG way (as after a copy that reset them), the forensic file newest.
+    for i, name in enumerate(names):
+        os.utime(tmp_path / f"ckpt_{name}.pt", (5000 - i, 5000 - i))
+    os.utime(tmp_path / "ckpt_nonfinite_adam_000099.pt", (9999, 9999))
+    assert newest_checkpoint(tmp_path) == tmp_path / "ckpt_final.pt"
+    expected = [
+        ("final", "ckpt_lbfgs_000010.pt"), ("lbfgs_000010", "ckpt_lbfgs_000002.pt"),
+        ("lbfgs_000002", "ckpt_adam_end.pt"), ("adam_end", "ckpt_rar_after_000006.pt"),
+        ("rar_after_000006", "ckpt_rar_before_000006.pt"),
+        ("rar_before_000006", "ckpt_adam_000004.pt"),
+        ("adam_000004", "ckpt_rar_after_000003.pt"),
+        ("rar_after_000003", "ckpt_rar_before_000003.pt"),
+        ("rar_before_000003", "ckpt_adam_000002.pt"),
+    ]  # fmt: skip
+    for gone, nxt in expected:
+        (tmp_path / f"ckpt_{gone}.pt").unlink()
+        assert newest_checkpoint(tmp_path) == tmp_path / nxt
 
 
 def test_lbfgs_segmenting_is_trajectory_exact_with_tolerances_disabled(tmp_path: Path):

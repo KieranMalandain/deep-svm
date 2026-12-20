@@ -116,6 +116,20 @@ at most that much work is lost. Expect roughly 2 GB per run in `RUN_DIR` (estima
 checkpoint sizes: ~17 MB per Adam-stage snapshot, ~62 MB per L-BFGS snapshot).
 **Check the scratch purge policy** (<VERIFY>) and copy results off scratch when a run finishes.
 
+**Verify flock (<VERIFY>).** The run-directory lock needs a filesystem that supports `flock`; some
+network or parallel filesystems (Lustre, GPFS) can return ENOSYS or EOPNOTSUPP. Test the directory
+you will use for `RUN_DIR` once, before the first launch:
+
+```bash
+mkdir -p <SCRATCH>/deep-svm/runs && touch <SCRATCH>/deep-svm/runs/.flock_test
+flock -n <SCRATCH>/deep-svm/runs/.flock_test -c 'echo flock works'
+```
+
+If it fails, `run.py` refuses to start with "flock is unavailable" (it fails safe rather than run
+unguarded) and so does the script. Pick another directory that supports it and record which one
+in this file. Do not remove the lock to get around it: two jobs on one run directory corrupt
+the checkpoints.
+
 Watch a run: `squeue -u $USER`, `tail -f <SCRATCH>/deep-svm/logs/<job>.out`. Each log line is a
 validation interval or an RAR/L-BFGS event.
 

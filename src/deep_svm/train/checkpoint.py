@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -53,17 +54,48 @@ def load_checkpoint(path: Path, device: str | torch.device = "cpu") -> dict[str,
     return payload
 
 
+_ORDER = re.compile(
+    r"ckpt_(?:(adam)_(\d+)|(rar_before)_(\d+)|(rar_after)_(\d+)|(adam_end)|(lbfgs)_(\d+)|(final))\.pt"
+)
+
+
+def _progress_key(path: Path) -> tuple[int, int, int] | None:
+    """Where a named checkpoint sits in a run, from its NAME (None: not a regular checkpoint).
+
+    Order: Adam updates (a RAR "before" file sorts after the plain Adam file at the same update and
+    before its "after" file), the Adam/L-BFGS boundary, L-BFGS iterations, final. The name, not
+    the file time, so a run directory that was copied or rsynced (times reset) still resumes from
+    its true last state.
+    """
+    m = _ORDER.fullmatch(path.name)
+    if m is None:
+        return None
+    g = m.groups()
+    if g[0]:
+        return (0, int(g[1]), 0)
+    if g[2]:
+        return (0, int(g[3]), 1)
+    if g[4]:
+        return (0, int(g[5]), 2)
+    if g[6]:
+        return (1, 0, 0)
+    if g[7]:
+        return (2, int(g[8]), 0)
+    return (3, 0, 0)
+
+
 def newest_checkpoint(out: Path) -> Path | None:
-    """Where ``--resume-latest`` continues from: ``ckpt_latest.pt``, else the newest named file.
+    """Where ``--resume-latest`` continues from: ``ckpt_latest.pt``, else the furthest named file.
 
     The fallback covers a job killed between writing a named checkpoint and writing latest (or a
-    deleted latest). Forensic ``ckpt_nonfinite_*`` files are never restart points.
+    deleted latest). Forensic ``ckpt_nonfinite_*`` files and any unrecognised name are never
+    restart points.
     """
     latest = out / "ckpt_latest.pt"
     if latest.exists():
         return latest
-    named = [p for p in out.glob("ckpt_*.pt") if "nonfinite" not in p.name]
-    return max(named, key=lambda p: p.stat().st_mtime, default=None)
+    ranked = [(k, p) for p in out.glob("ckpt_*.pt") if (k := _progress_key(p)) is not None]
+    return max(ranked, key=lambda kp: kp[0])[1] if ranked else None
 
 
 def _leaves(obj: Any, path: str = "") -> Iterator[tuple[str, Any]]:

@@ -46,6 +46,7 @@ Design choices worth knowing:
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import logging
@@ -102,7 +103,7 @@ class TrainState:
     adam_step: int = 0
     last_rar_step: int = 0
     history: list[dict[str, Any]] = field(default_factory=list)
-    lbfgs_log: list[list[float]] = field(default_factory=list)
+    lbfgs_log: list[list[float | None]] = field(default_factory=list)
     lbfgs_segments: list[dict[str, Any]] = field(default_factory=list)
     rar_events: list[dict[str, Any]] = field(default_factory=list)
     counters: dict[str, int] = field(default_factory=lambda: dict.fromkeys(_COUNTERS, 0))
@@ -110,6 +111,10 @@ class TrainState:
     lbfgs_stop: dict[str, Any] | None = None
     final: dict[str, Any] | None = None
     extra_boundary_added: bool = False
+
+
+# Errors flock returns on filesystems without lock support (some network/parallel filesystems).
+_LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOLCK}
 
 
 class NonFiniteLossError(ValueError):
@@ -420,6 +425,21 @@ class _Run:
             f"{path}. Resume from the last regular checkpoint with a smaller learning rate."
         )
 
+    def _check_accepted_iterate(self, step: int) -> None:
+        """After an L-BFGS segment the parameters ARE the accepted iterate: they must be finite.
+
+        The loss and gradient at that point are checked by the next segment's head closure, or by
+        the final diagnostic evaluation, without an extra evaluation here.
+        """
+        if all(bool(torch.isfinite(p).all()) for p in self.model.parameters()):
+            return
+        path = self.save(f"nonfinite_lbfgs_{step:06d}", latest=False)
+        raise NonFiniteLossError(
+            f"non-finite parameters after the L-BFGS segment ending at iteration {step}: the "
+            f"accepted iterate is NaN/inf; forensic checkpoint {path}. Resume from the last "
+            "regular checkpoint."
+        )
+
     def _batch(self) -> tuple[Points, Points, Points, dict[str, int]]:
         """This update's training rows: the whole pools, or a plan-section-3 minibatch."""
         s, cfg = self.state, self.cfg
@@ -547,20 +567,31 @@ class _Run:
         assert opt is not None
         total = cfg.lbfgs.iterations
 
+        calls_in_segment = [0]
+        saw_nonfinite_trial = [False]
+
         def closure() -> torch.Tensor:
+            """Loss and gradient at torch's current point.
+
+            The first call of a segment is at an ACCEPTED iterate (the previous segment's end), so a
+            non-finite value there is a real failure. Later calls are line-search TRIAL points; a
+            strong-Wolfe search can back off from an inf/NaN trial, so they return their value
+            unchecked (an unattended run must not die on a step that torch would have rejected).
+            Whether the accepted iterate is finite is checked after every segment and at the end.
+            """
             parts = self._full_loss()
             inner = _lbfgs_inner(opt)
             s.counters["lbfgs_closures"] += 1
             n_iter = int(inner.get("n_iter", 0))
-            self._check_finite(parts, "lbfgs", n_iter)
+            calls_in_segment[0] += 1
+            if calls_in_segment[0] == 1:
+                self._check_finite(parts, "lbfgs", n_iter)
+            if not bool(torch.isfinite(parts.total)):
+                saw_nonfinite_trial[0] = True
+            row = [parts.total, parts.interior, parts.boundary, parts.atm]
+            # JSON has no inf/NaN: a non-finite trial is logged as null.
             s.lbfgs_log.append(
-                [
-                    float(n_iter),
-                    float(parts.total),
-                    float(parts.interior),
-                    float(parts.boundary),
-                    float(parts.atm),
-                ]
+                [float(n_iter)] + [float(v) if bool(torch.isfinite(v)) else None for v in row]
             )
             return parts.total
 
@@ -570,7 +601,22 @@ class _Run:
             want = min(cfg.lbfgs.segment, total - done)
             opt.param_groups[0]["max_iter"] = want
             closures_before = s.counters["lbfgs_closures"]
-            head_loss = float(opt.step(closure))
+            calls_in_segment[0] = 0
+            saw_nonfinite_trial[0] = False
+            try:
+                head_loss = float(opt.step(closure))
+            except IndexError as exc:
+                # torch's strong-Wolfe search indexes an empty bracket when a trial value is NaN
+                # at the wrong moment. Only that case is translated; any other IndexError is a bug.
+                if not saw_nonfinite_trial[0]:
+                    raise
+                path = self.save(f"nonfinite_lbfgs_{done + want:06d}", latest=False)
+                raise NonFiniteLossError(
+                    "L-BFGS line search failed after a non-finite trial point (torch could not "
+                    f"back off); forensic checkpoint {path}. Resume from the last regular "
+                    "checkpoint."
+                ) from exc
+            self._check_accepted_iterate(s.counters["lbfgs_iterations"] + want)
             s.timings["lbfgs_s"] += time.perf_counter() - start
             inner = _lbfgs_inner(opt)
             now = int(inner["n_iter"])
@@ -620,6 +666,7 @@ class _Run:
             # Final loss at the final weights. Counted apart from the optimizer's own closures.
             parts = self._full_loss()
             s.counters["diagnostic_evals"] += 1
+            self._check_finite(parts, "final", s.counters["lbfgs_iterations"])
             s.final = {
                 "total": float(parts.total),
                 "interior": float(parts.interior),
@@ -707,6 +754,14 @@ def run_training(cfg: TrainConfig, out: Path, *, resume: Path | None = None) -> 
                 f"{out} is locked by another running job (.run.lock). Two jobs writing the same "
                 "checkpoints would corrupt the run; wait for it or use another --out."
             ) from exc
+        except OSError as exc:
+            if exc.errno in _LOCK_UNSUPPORTED:
+                raise ValueError(
+                    f"{out} is on a filesystem where flock is unavailable ({exc.strerror}). The "
+                    "run-directory lock is a safety guard, so the run refuses to start without "
+                    "it: use a directory on a filesystem that supports flock (BOUCHET_HPC.md)."
+                ) from exc
+            raise
         return _run_locked(cfg, out, resume)
 
 

@@ -40,7 +40,11 @@ mkdir -p "$RUN_DIR"
 # original) would write the same checkpoints. This lock lives for the whole job (fd 9 stays open);
 # run.py takes its own lock on RUN_DIR/.run.lock, so the guard also holds outside Slurm.
 exec 9>"$RUN_DIR/.slurm.lock"
-flock -n 9 || { echo "RUN_DIR $RUN_DIR is locked by another job; refusing to start" >&2; exit 1; }
+flock -n 9 || {
+  echo "cannot lock $RUN_DIR: another job holds it, or this filesystem has no flock" >&2
+  echo "(see docs/BOUCHET_HPC.md, 'Verify flock'); refusing to start" >&2
+  exit 1
+}
 
 # Site modules, if the cluster needs any for uv/git. Leave empty if it does not.
 # module load <MODULE>

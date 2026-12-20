@@ -36,6 +36,7 @@ def smoke_figure(
     ax_loss, ax_curve = fig.subplots(1, 2) if curve is not None else (fig.subplots(), None)
     ax_loss.plot(steps, np.log10(total), color="#1f77b4", lw=1.2, label="Adam (every update)")
     n_adam = float(steps[-1]) if steps.size else 0.0
+    # Non-finite line-search trials are logged as null; asarray turns them into NaN.
     closures = np.array(history["lbfgs_closures"], dtype=float).reshape(-1, 5)[:, :2]
     if closures.size:
         ax_loss.plot(
