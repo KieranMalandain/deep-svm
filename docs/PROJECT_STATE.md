@@ -43,8 +43,7 @@ A clean clone worked. [Setup](SETUP.md) gives an isolated uv fallback.
   model, flock support, the single `chunk_size` for R and B, the long L-BFGS segment cost (Mac range
   1.1–6.2 closures per iteration) and whether one 250-iteration segment fits the 600 s signal lead.
   Then run the plan's plateau check in Phase B. Choose Option A or B of the deploy runbook.
-- Optional non-blocking `A05`: Fig. 3 curve digitization (`Q-01`) and stretched-grid
-  PDE stress refinement (`Q-02`).
+- `A05` done as B02 (on its task branch): stretched-grid PDE converges to the Fourier label at all 99 stress points (PDE error, not label error), and Figure 3 columns 1 and 2 fit ν≈0.042, τ≈0.48, K=1 (INFERRED; column 3 does not fit). [Findings](findings/historical_and_stress_2026-12-20.md).
 - Keep `sealed_inputs` closed to model selection until Phase D.
 - Keep Phase 0 manifests at the recorded paths for probe replay and frozen
   validation loading. Migrate both consumers before archiving the campaign.
