@@ -65,8 +65,13 @@ def refine(
     rng: np.random.Generator,
     chunk_size: int,
     step: int,
+    capture: dict[str, np.ndarray] | None = None,
 ) -> tuple[Points, int, dict[str, Any]]:
-    """One RAR event. Returns the new pool, the new stream offset and an audit record."""
+    """One RAR event. Returns the new pool, the new stream offset and an audit record.
+
+    ``capture``, when given, receives the selected candidate indices (``best``) and replaced slots
+    (``slots``) so the preflight can count how many rows differ between two devices.
+    """
     device = interior.trunk.device
     draw = sample_points(settings.candidates, seed, warp, offset=offset)
     cand = to_points(draw.branch, draw.trunk, device)
@@ -74,6 +79,8 @@ def refine(
     # Stable sort: ties resolve by candidate index, so selection is a pure function of scores.
     best = np.argsort(-score, kind="stable")[: settings.replace]
     slots = rng.choice(len(interior), size=settings.replace, replace=False)
+    if capture is not None:
+        capture["best"], capture["slots"] = best.copy(), slots.copy()
     branch, trunk = interior.branch.clone(), interior.trunk.clone()
     branch[slots] = cand.branch[best]
     trunk[slots] = cand.trunk[best]

@@ -10,7 +10,8 @@ run.py → validated configuration → package orchestration
   label-manifest     label chunks → SHA-256 manifest + keyed reconciliation → summary JSON
   train              training YAML → samplers → Adam + RAR + frozen-pool L-BFGS → checkpoints, summary
   eval / jump-check  checkpoint → Greeks by autodiff → scorecard vs A02 labels / A1 jump table
-  checkpoint-diff    two checkpoints → per-section max abs difference, bit-identical verdict
+  checkpoint-diff    two checkpoints → per-section differences, judged under --mode exact|resume|cross-device
+  preflight          GPU node (or the Mac dry run) → checks P0-P10 → preflight.json → GO / NO-GO / MAC-DRY-RUN
 ```
 
 The CLI parses flags and prints the package's response. Configuration resolves
@@ -46,5 +47,30 @@ resumed from any checkpoint it wrote reaches the same final state as the uninter
 them into the interior pool. `train/schedule.py` is the Adam learning rate as a pure function of
 the update counter. `train/evaluate.py` predicts u, Delta and KΓ with `pde.greeks`, scores them with
 `scorecard` against the A02 labels (one validation grid per call) and measures the A1 jump.
-`plotting.py` is the only matplotlib import. `pde.evaluate_loss` still does the chunked gradient
+`plotting.py` is the only matplotlib import.
+
+Scoring Delta at x = 0 (Q-A03, A06). Eq. 10's Delta jumps by exactly 1 across x = 0 while the
+reference Delta is smooth, and pointwise autodiff at x = 0 returns the model's LEFT limit S(0)
+(`payoff` breaks the tie with `x > 0`), about half a jump below the label whatever the weights.
+`train/evaluate.predict` therefore scores model Delta at x = 0 (tau > 0) as the midpoint of its
+one-sided limits, (Delta(0-) + Delta(0+)) / 2 = S(0) + 1/2, with both limits derived from the
+model's own pieces by `delta_one_sided_limits` (not from the pointwise value, not a hard-coded
+1/2). KGamma and price are unchanged: KGamma is continuous at x = 0, and a test says so. The
+scorecard reports every Delta slice twice: `<slice>` keeps the x = 0 rows (so under the
+convention they carry the midpoint Delta) and `<slice>_excl_x0` (suffix
+`scorecard.EXCLUDE_X0_SUFFIX`) removes them. Only Delta has the second copy. Slice names that
+existed before A06 keep their meaning and the scorecard JSON gains only rows and a
+`conventions` entry, so older scorecards stay readable; their x = 0 Delta rows were scored
+pointwise (left limit), which is why every pre-A06 headline Delta number is charged about 0.5 at
+those rows. `eval` reports the pre-A06 pointwise error for the x = 0 rows as
+`kink_rows.delta_x0_pointwise_pre_a06`.
+
+Running unattended (A06). `train/loop.py` handles SIGUSR1 by setting a flag that is acted on only
+at safe points (after an Adam update, after RAR, between L-BFGS segments), checkpointing and
+exiting 75 so the Slurm script can requeue. `provenance.py` builds one `session` record per
+process start (commit, dirty flag, `git describe` or the `SOURCE_COMMIT` export-subst file, lock
+and config hashes, CUDA stack, GPU, Slurm ids, determinism flags) and the checkpoint keeps the
+list. `train/checkpoint.diff_checkpoints` judges a pair of checkpoints by section (see
+BOUCHET_HPC.md section 3). `preflight.py` is the Bouchet go/no-go. Out of memory exits 3 with
+`oom.json`; a baseline config refuses a dirty tree. `pde.evaluate_loss` still does the chunked gradient
 accumulation. Slurm usage is in [BOUCHET_HPC.md](BOUCHET_HPC.md).

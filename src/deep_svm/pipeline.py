@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -105,7 +106,12 @@ def run_train(
     *,
     config_path: Path | None = None,
     allow_dirty: bool = False,
+    chunk_size: int | None = None,
 ) -> dict[str, Any]:
+    if chunk_size is not None:
+        # The preflight picks one chunk size for R and B; applying it here keeps the committed
+        # YAMLs untouched (a read-only deploy). It enters the config fingerprint like any field.
+        cfg = TrainConfig.model_validate({**cfg.model_dump(mode="json"), "chunk_size": chunk_size})
     if resume is not None and resume_latest:
         raise ValueError("choose one of --resume and --resume-latest")
     if resume_latest:
@@ -158,3 +164,44 @@ def run_checkpoint_diff(
     return diff_checkpoints(
         load_checkpoint(left), load_checkpoint(right), mode=mode, rel_tol=rel_tol
     )
+
+
+def run_preflight_command(
+    out: Path,
+    run_dir_parent: Path,
+    device: str,
+    labels: bool,
+    partition_max: str | None,
+    lead_seconds: float,
+    allow_dirty: bool,
+    write_reference: Path | None,
+    echo: Callable[[str], None],
+    reference: Path | None = None,
+) -> int:
+    """Run the preflight (or write its Mac reference). Returns the process exit code."""
+    from deep_svm import preflight
+
+    if device not in ("cpu", "cuda"):
+        raise ValueError(f"device must be cpu or cuda, got {device!r}")
+    opts = preflight.PreflightOptions(
+        out=out,
+        run_dir_parent=run_dir_parent,
+        device=device,
+        labels=labels,
+        partition_max_s=None if partition_max is None else preflight.parse_duration(partition_max),
+        allow_dirty=allow_dirty,
+        lead_seconds=lead_seconds,
+        reference=reference or preflight.REFERENCE_PATH,
+    )
+    if write_reference is not None:
+        if device != "cpu":
+            raise ValueError("the reference is a Mac float64 CPU artefact: use --device cpu")
+        built = preflight.build_reference(opts)
+        write_reference.write_text(
+            json.dumps(built, allow_nan=False, sort_keys=True, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        echo(f"wrote {write_reference} ({write_reference.stat().st_size} bytes)")
+        return 0
+    report = preflight.run_preflight(opts, echo)
+    return 1 if report["final"].startswith("PREFLIGHT NO-GO") else 0

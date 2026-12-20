@@ -259,12 +259,14 @@ def unit_delta_jump(
     S being the smooth part of Delta; ``max_ratio`` = max over rows of err / tolerance (a value
     <= 1 passes); ``max_slope`` = max |S'| seen (0.03 for A03's random weights).
     """
+    device = next(model.parameters()).device
+    branch, trunk = branch.to(device), trunk.to(device)  # the rows are drawn on CPU (jump_rows)
     rows = []
     for eps in epsilons:
         jump = (
             greeks(model, branch, _at(trunk, eps))[1] - greeks(model, branch, _at(trunk, -eps))[1]
         )
-        grid = torch.linspace(-eps, eps, 9, dtype=F64)
+        grid = torch.linspace(-eps, eps, 9, dtype=trunk.dtype, device=device)
         slopes = []
         for g in grid:
             t = _at(trunk, g)

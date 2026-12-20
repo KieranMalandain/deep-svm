@@ -27,6 +27,7 @@ from deep_svm.pipeline import (
     run_label_manifest,
     run_label_pilot,
     run_label_verify,
+    run_preflight_command,
     run_reference,
     run_score,
     run_train,
@@ -138,6 +139,9 @@ def train(
     allow_dirty: bool = typer.Option(
         False, help="Let a baseline_* config run from a dirty tree (recorded in provenance)."
     ),
+    chunk_size: int | None = typer.Option(
+        None, min=1, help="Override chunk_size (the preflight's choice, same for R and B)."
+    ),
 ) -> None:
     """Train with Adam, RAR and frozen-pool L-BFGS; write restartable checkpoints.
 
@@ -153,6 +157,7 @@ def train(
             resume_latest,
             config_path=config,
             allow_dirty=allow_dirty,
+            chunk_size=chunk_size,
         )
     except TrainingInterrupted as exc:
         typer.echo(json.dumps({"status": "interrupted", "checkpoint": str(exc.checkpoint)}))
@@ -197,6 +202,34 @@ def checkpoint_diff(
 ) -> None:
     """Compare two checkpoints leaf by leaf, judged under MODE (docs/BOUCHET_HPC.md section 3)."""
     _report(lambda: run_checkpoint_diff(left, right, mode, rel_tol))
+
+
+@app.command()
+def preflight(
+    out: Path = typer.Option(..., help="Directory for preflight.json (small, rsync it home)."),
+    run_dir_parent: Path = typer.Option(..., help="Scratch directory for the check runs."),
+    device: str = typer.Option("cuda", help="cuda on a GPU node; cpu is the Mac dry run."),
+    labels: bool = typer.Option(False, help="Also run P10 (label-verify, scored smoke)."),
+    partition_max: str | None = typer.Option(None, help="Partition time limit, e.g. 3-00:00:00."),
+    lead_seconds: float = typer.Option(600.0, help="The #SBATCH --signal lead time in seconds."),
+    allow_dirty: bool = typer.Option(False, help="Downgrade a dirty git tree from FAIL to WARN."),
+    reference: Path | None = typer.Option(
+        None, help="Mac reference JSON for P3/P5 (default: the committed A06 reference)."
+    ),
+    write_reference: Path | None = typer.Option(
+        None, help="Write the Mac reference JSON (P3, P5) to this path and exit."
+    ),
+) -> None:
+    """One go/no-go for the first GPU session: checks P0-P10, ends in GO, NO-GO or MAC-DRY-RUN."""
+    try:
+        code = run_preflight_command(
+            out, run_dir_parent, device, labels, partition_max, lead_seconds, allow_dirty,
+            write_reference, typer.echo, reference,
+        )  # fmt: skip
+    except (OSError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    raise typer.Exit(code)
 
 
 if __name__ == "__main__":

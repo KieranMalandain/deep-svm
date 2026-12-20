@@ -205,8 +205,8 @@ def cpu_model() -> dict[str, Any]:
 
 
 def gpu_properties(device: torch.device) -> dict[str, Any] | None:
-    """Properties of the CUDA device in use, None on CPU."""
-    if device.type != "cuda":
+    """Properties of the CUDA device in use; None on CPU or when CUDA is not usable."""
+    if device.type != "cuda" or not torch.cuda.is_available():
         return None
     props = torch.cuda.get_device_properties(device)
     return {
