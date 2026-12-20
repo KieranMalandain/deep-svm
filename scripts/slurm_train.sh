@@ -24,6 +24,8 @@
 #SBATCH --mem=<MEMORY>
 #SBATCH --time=<HH:MM:SS>
 #SBATCH --requeue
+# A requeued job appends to the same log instead of overwriting the first attempt's output.
+#SBATCH --open-mode=append
 #SBATCH --output=<SCRATCH>/deep-svm/logs/%x-%j.out
 set -euo pipefail
 
@@ -33,6 +35,12 @@ set -euo pipefail
 REPO_DIR="${REPO_DIR:-${SLURM_SUBMIT_DIR:-$PWD}}"
 cd "$REPO_DIR"
 mkdir -p "$RUN_DIR"
+
+# One job per RUN_DIR. A second job (a duplicate sbatch, or a requeue racing a still-running
+# original) would write the same checkpoints. This lock lives for the whole job (fd 9 stays open);
+# run.py takes its own lock on RUN_DIR/.run.lock, so the guard also holds outside Slurm.
+exec 9>"$RUN_DIR/.slurm.lock"
+flock -n 9 || { echo "RUN_DIR $RUN_DIR is locked by another job; refusing to start" >&2; exit 1; }
 
 # Site modules, if the cluster needs any for uv/git. Leave empty if it does not.
 # module load <MODULE>
@@ -44,4 +52,4 @@ nvidia-smi
 # Never re-lock on the cluster; fail if uv.lock and pyproject.toml disagree.
 uv sync --locked
 
-uv run python run.py train --config "$CONFIG" --out "$RUN_DIR" --resume-latest
+uv run --locked python run.py train --config "$CONFIG" --out "$RUN_DIR" --resume-latest

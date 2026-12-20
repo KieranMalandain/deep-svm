@@ -165,32 +165,24 @@ class ModelSettings(SettingsModel):
 
 
 class DataSettings(SettingsModel):
-    """Point-set sizes and seeds. The ONLY field R and B baselines may differ in is ``warp``."""
+    """Point-set sizes. The ONLY field R and B baselines may differ in is ``warp``.
+
+    There are no seed fields on purpose: every Sobol stream and generator is derived from the
+    run seed by ``train.seeds.derive_seed`` (a SeedSequence keyed by stream name), so R and B at
+    the same run seed share every draw except the x warp, and streams cannot collide.
+    """
 
     warp: Literal["R", "B"]
     interior: int = Field(ge=1)
     atm: int = Field(ge=1)
     boundary: int = Field(ge=2)
     validation: int = Field(ge=1)
-    # One seed per independent Sobol stream (plan A4: separate sets, separate seeds).
-    seed_interior: int
-    seed_atm: int
-    seed_boundary: int
-    seed_validation: int
-    seed_extra_boundary: int
 
-    @model_validator(mode="after")
-    def distinct_seeds(self) -> DataSettings:
-        seeds = [
-            self.seed_interior,
-            self.seed_atm,
-            self.seed_boundary,
-            self.seed_validation,
-            self.seed_extra_boundary,
-        ]
-        if len(set(seeds)) != len(seeds):
-            raise ValueError("every point set needs its own Sobol seed (plan A4)")
-        return self
+
+class BatchSizes(SettingsModel):
+    interior: int = Field(ge=1)
+    atm: int = Field(ge=1)
+    boundary: int = Field(ge=1)
 
 
 class AdamSettings(SettingsModel):
@@ -202,6 +194,19 @@ class AdamSettings(SettingsModel):
     schedule: Literal["continuous", "staircase"] = "continuous"
     betas: tuple[float, float] = (0.9, 0.999)
     eps: float = Field(default=1e-8, gt=0)
+    # Plan section 3 (governs v1.1): every update draws a minibatch from each set, with an
+    # independent mean per loss component. "full" is the Appendix A6 historical reconstruction
+    # (whole pools every update) and is kept only for that purpose.
+    batching: Literal["minibatch", "full"]
+    batch: BatchSizes | None = None
+
+    @model_validator(mode="after")
+    def batch_matches_mode(self) -> AdamSettings:
+        if self.batching == "minibatch" and self.batch is None:
+            raise ValueError("adam.batching 'minibatch' needs adam.batch (interior, atm, boundary)")
+        if self.batching == "full" and self.batch is not None:
+            raise ValueError("adam.batching 'full' uses whole pools; remove adam.batch")
+        return self
 
 
 class RarSettings(SettingsModel):
@@ -223,8 +228,6 @@ class LbfgsSettings(SettingsModel):
     extra_boundary: int = Field(ge=0)
     # Iterations per ``optimizer.step`` call; a checkpoint is written after each segment.
     segment: int = Field(ge=1)
-    tolerance_grad: float = Field(default=1e-7, gt=0)
-    tolerance_change: float = Field(default=1e-9, gt=0)
 
 
 class CheckpointSettings(SettingsModel):
@@ -255,6 +258,13 @@ class TrainConfig(SettingsModel):
     def consistent(self) -> TrainConfig:
         if self.rar.replace > self.data.interior:
             raise ValueError("rar.replace cannot exceed the interior pool size")
+        batch = self.adam.batch
+        if batch is not None and (
+            batch.interior > self.data.interior
+            or batch.atm > self.data.atm
+            or batch.boundary > self.data.boundary
+        ):
+            raise ValueError("adam.batch cannot exceed the pool sizes in data")
         return self
 
 

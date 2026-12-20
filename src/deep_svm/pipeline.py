@@ -13,7 +13,7 @@ from deep_svm.plotting import smoke_figure
 from deep_svm.reference import engine_manifest, quantlib_price, reference_record
 from deep_svm.schema import conform_queries, conform_results, digest, read_rows
 from deep_svm.scorecard import scorecard
-from deep_svm.train.checkpoint import diff_checkpoints, load_checkpoint
+from deep_svm.train.checkpoint import diff_checkpoints, load_checkpoint, newest_checkpoint
 from deep_svm.train.evaluate import (
     jump_table,
     model_from_checkpoint,
@@ -98,8 +98,8 @@ def run_train(
     if resume is not None and resume_latest:
         raise ValueError("choose one of --resume and --resume-latest")
     if resume_latest:
-        latest = out / "ckpt_latest.pt"
-        resume = latest if latest.exists() else None  # first launch of a requeued job: start fresh
+        # The first launch of a requeued job has no checkpoint yet and starts fresh.
+        resume = newest_checkpoint(out)
     result = run_training(cfg, out, resume=resume)
     return {
         "out": str(result.out),

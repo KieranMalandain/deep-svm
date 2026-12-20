@@ -23,21 +23,34 @@ Resume invariants (what makes a resumed run equal the uninterrupted one):
 
 Design choices worth knowing:
 
+* Adam batching follows plan section 3 (governs v1.1): every update draws 2,048 interior, 512
+  ATM and 512 boundary rows (config'd) with an independent mean per loss component. Indices come
+  from a dedicated numpy Generator (stream "batch" of the run seed) that does not depend on the
+  warp, so R and B at the same seed draw identical batches; its state is checkpointed.
+  ``batching: full`` is the Appendix A6 historical reconstruction. L-BFGS always uses the entire
+  frozen pools.
+* L-BFGS stopping tolerances are DISABLED (set to 0) so R and B run the same iteration count and
+  the plan's 4,500/5,000/5,500 plateau check is possible. A stop that still happens (a non-descent
+  direction, an exactly zero gradient or step) is detected, recorded in ``summary.json`` and ends
+  the L-BFGS stage; segments that fail to lower the loss are recorded too. torch's first L-BFGS
+  step is min(1, 1/|g|_1) * lr, NOT the plan's "initial step 1" (``lbfgs.py`` line ~433); later
+  steps use lr = 1. Segmenting is trajectory-identical BECAUSE tolerance stops are disabled: torch
+  checks ``n_iter == max_iter`` (line ~489) before the progress tests (lines ~492-503), so with
+  nonzero tolerances the last iteration of a segment would skip a stop that one long call takes.
 * ``max_eval`` is set large. torch's default is ``max_iter * 5 // 4`` closure calls per ``step``,
   which with strong-Wolfe line searches silently truncates a "5000 iteration" run well short of
-  5000 iterations. Early stops must come from the tolerances, where they are recorded.
+  5000 iterations.
 * Gradients are accumulated in chunks inside ``pde.evaluate_loss(..., backward=True)``, which
   ADDS to ``.grad``; the closure zeroes gradients exactly once per evaluation (plan A6).
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
-import os
 import platform
 import resource
-import shutil
 import sys
 import time
 from dataclasses import dataclass, field
@@ -47,7 +60,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from deep_svm.config import TrainConfig
+from deep_svm.config import BatchSizes, TrainConfig
 from deep_svm.model import DeepONet, DeepONetConfig
 from deep_svm.pde import Points, evaluate_loss, residual
 from deep_svm.sampling import sample_points
@@ -58,6 +71,7 @@ from deep_svm.train.checkpoint import (
 )
 from deep_svm.train.rar import refine, to_points
 from deep_svm.train.schedule import adam_lr
+from deep_svm.train.seeds import derive_seed, stream_rng
 
 log = logging.getLogger(__name__)
 
@@ -82,7 +96,8 @@ class TrainState:
     atm: Points
     boundary: Points
     interior_offset: int
-    rng: np.random.Generator
+    rng_rar: np.random.Generator
+    rng_batch: np.random.Generator
     stage: str = "adam"
     adam_step: int = 0
     last_rar_step: int = 0
@@ -95,6 +110,25 @@ class TrainState:
     lbfgs_stop: dict[str, Any] | None = None
     final: dict[str, Any] | None = None
     extra_boundary_added: bool = False
+
+
+class NonFiniteLossError(ValueError):
+    """A loss or gradient became NaN/inf. ValueError so the CLI exits 2 with the message."""
+
+
+def draw_batch_indices(
+    rng: np.random.Generator, sizes: BatchSizes, pools: tuple[int, int, int]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """One update's row indices: interior, ATM, boundary, each WITHOUT replacement within a batch.
+
+    Always draws in this order from the one "batch" generator, and depends only on pool SIZES,
+    so two runs with different warps (same sizes, same seed) draw identical indices.
+    """
+    return (
+        rng.choice(pools[0], size=sizes.interior, replace=False),
+        rng.choice(pools[1], size=sizes.atm, replace=False),
+        rng.choice(pools[2], size=sizes.boundary, replace=False),
+    )
 
 
 @dataclass(frozen=True)
@@ -121,22 +155,28 @@ def _build_model(cfg: TrainConfig, device: torch.device) -> DeepONet:
 
 def _fresh_state(cfg: TrainConfig, device: torch.device) -> TrainState:
     data = cfg.data
-    interior = sample_points(data.interior, data.seed_interior, data.warp)
-    atm = sample_points(data.atm, data.seed_atm, "atm")
-    boundary = sample_points(data.boundary, data.seed_boundary, "boundary")
+    interior = sample_points(data.interior, derive_seed(cfg.seed, "interior"), data.warp)
+    atm = sample_points(data.atm, derive_seed(cfg.seed, "atm"), "atm")
+    boundary = sample_points(data.boundary, derive_seed(cfg.seed, "boundary"), "boundary")
     return TrainState(
         interior=to_points(interior.branch, interior.trunk, device),
         atm=to_points(atm.branch, atm.trunk, device),
         boundary=to_points(boundary.branch, boundary.trunk, device),
         interior_offset=interior.proposed,
-        # Child stream of the run seed, distinct from the model-init stream and every Sobol seed.
-        rng=np.random.default_rng([cfg.seed, 1]),
+        rng_rar=stream_rng(cfg.seed, "rar"),
+        rng_batch=stream_rng(cfg.seed, "batch"),
     )
 
 
 def _validation_points(cfg: TrainConfig, device: torch.device) -> Points:
-    """Held-out interior-distribution rows. A pure function of the config, so never saved."""
-    draw = sample_points(cfg.data.validation, cfg.data.seed_validation, cfg.data.warp)
+    """Held-out rows, identical for R and B: uniform x on [-2, 2], never trained on.
+
+    Warp-independent on purpose. A held-out set drawn with each run's own warp would put the two
+    runs' ``val_residual`` on different distributions (R puts 45 % of its mass beyond |x| = 1.6, B
+    puts 39 % within |x| < 0.4), so the curves would not be comparable. A pure function of the run
+    seed, so never saved.
+    """
+    draw = sample_points(cfg.data.validation, derive_seed(cfg.seed, "validation"), "uniform")
     return to_points(draw.branch, draw.trunk, device)
 
 
@@ -158,8 +198,9 @@ def _lbfgs(model: DeepONet, cfg: TrainConfig) -> torch.optim.LBFGS:
         max_iter=s.segment,
         # See the module docstring: the default would cap closure calls below the iteration count.
         max_eval=s.segment * 25 + 1,
-        tolerance_grad=s.tolerance_grad,
-        tolerance_change=s.tolerance_change,
+        # Disabled: identical iteration counts for R and B, and segmenting stays trajectory-exact.
+        tolerance_grad=0.0,
+        tolerance_change=0.0,
         history_size=s.history,
         line_search_fn="strong_wolfe",
     )
@@ -206,7 +247,8 @@ def checkpoint_payload(
     }
     rng: dict[str, Any] = {
         "torch_cpu": torch.get_rng_state(),
-        "numpy_rar": state.rng.bit_generator.state,
+        "numpy_rar": state.rng_rar.bit_generator.state,
+        "numpy_batch": state.rng_batch.bit_generator.state,
         "interior_sobol_offset": state.interior_offset,
     }
     if torch.cuda.is_available():
@@ -254,8 +296,9 @@ def _restore(
     model.load_state_dict(payload["model"])
     adam.load_state_dict(payload["adam"])
     pools = payload["pools"]
-    rng = np.random.default_rng()
-    rng.bit_generator.state = payload["rng"]["numpy_rar"]
+    rng_rar, rng_batch = np.random.default_rng(), np.random.default_rng()
+    rng_rar.bit_generator.state = payload["rng"]["numpy_rar"]
+    rng_batch.bit_generator.state = payload["rng"]["numpy_batch"]
     torch.set_rng_state(payload["rng"]["torch_cpu"].cpu())
     if "torch_cuda" in payload["rng"] and torch.cuda.is_available():
         torch.cuda.set_rng_state_all([t.cpu() for t in payload["rng"]["torch_cuda"]])
@@ -268,7 +311,8 @@ def _restore(
             pools["boundary"]["branch"].to(device), pools["boundary"]["trunk"].to(device)
         ),
         interior_offset=int(payload["rng"]["interior_sobol_offset"]),
-        rng=rng,
+        rng_rar=rng_rar,
+        rng_batch=rng_batch,
         stage=payload["stage"],
         adam_step=int(payload["adam_step"]),
         last_rar_step=int(payload["last_rar_step"]),
@@ -321,16 +365,20 @@ class _Run:
     def elapsed(self) -> float:
         return self.elapsed_before + time.perf_counter() - self.started
 
-    def save(self, name: str) -> Path:
+    def save(self, name: str, *, latest: bool = True) -> Path:
+        """Write ``ckpt_<name>.pt`` and (unless forensic) ``ckpt_latest.pt``, both atomically.
+
+        ``ckpt_latest.pt`` goes through the same temp-file + fsync + ``os.replace`` path as the
+        named file, never a plain copy, so a kill at any instant leaves a complete file.
+        """
         start = time.perf_counter()
         path = self.out / f"ckpt_{name}.pt"
         payload = checkpoint_payload(
             self.cfg, self.state, self.model, self.adam, self.lbfgs, self.elapsed()
         )
         save_checkpoint(path, payload)
-        latest = self.out / "ckpt_latest.pt"
-        shutil.copyfile(path, latest.with_name("ckpt_latest.pt.tmp"))
-        os.replace(latest.with_name("ckpt_latest.pt.tmp"), latest)
+        if latest:
+            save_checkpoint(self.out / "ckpt_latest.pt", payload)
         self.state.timings["checkpoint_s"] += time.perf_counter() - start
         return path
 
@@ -340,17 +388,56 @@ class _Run:
         self.state.timings["validation_s"] += time.perf_counter() - start
         return value
 
-    def _loss(self) -> Any:
-        """One full-set loss and gradient: zero once, then chunks ADD into ``.grad``."""
+    def _loss(self, interior: Points, atm: Points, boundary: Points) -> Any:
+        """One loss and gradient: zero once, then chunks ADD into ``.grad`` (independent means)."""
         self.model.zero_grad()
         return evaluate_loss(
-            self.model,
-            self.state.interior,
-            self.state.atm,
-            self.state.boundary,
-            chunk_size=self.cfg.chunk_size,
-            backward=True,
+            self.model, interior, atm, boundary, chunk_size=self.cfg.chunk_size, backward=True
         )
+
+    def _full_loss(self) -> Any:
+        s = self.state
+        return self._loss(s.interior, s.atm, s.boundary)
+
+    def _check_finite(self, parts: Any, phase: str, step: int) -> None:
+        """Fail loudly, with a forensic checkpoint, on a non-finite loss or gradient.
+
+        The forensic file is NOT ``ckpt_latest`` and is never picked by ``--resume-latest``: it
+        records the state at the failure (for L-BFGS that is a line-search trial point, so it is
+        evidence, not a restart point). Resume from the last regular checkpoint instead.
+        """
+        grads_ok = all(
+            bool(torch.isfinite(p.grad).all())
+            for p in self.model.parameters()
+            if p.grad is not None
+        )
+        if bool(torch.isfinite(parts.total)) and grads_ok:
+            return
+        path = self.save(f"nonfinite_{phase}_{step:06d}", latest=False)
+        raise NonFiniteLossError(
+            f"non-finite loss or gradient in {phase} at step {step} "
+            f"(loss={float(parts.total)}, gradients finite={grads_ok}); forensic checkpoint "
+            f"{path}. Resume from the last regular checkpoint with a smaller learning rate."
+        )
+
+    def _batch(self) -> tuple[Points, Points, Points, dict[str, int]]:
+        """This update's training rows: the whole pools, or a plan-section-3 minibatch."""
+        s, cfg = self.state, self.cfg
+        if cfg.adam.batching == "full":
+            return s.interior, s.atm, s.boundary, {}
+        assert cfg.adam.batch is not None
+        ii, aa, bb = draw_batch_indices(
+            s.rng_batch, cfg.adam.batch, (len(s.interior), len(s.atm), len(s.boundary))
+        )
+        sel = [torch.as_tensor(ix, device=self.device) for ix in (ii, aa, bb)]
+        pools = (s.interior, s.atm, s.boundary)
+        sub = [Points(p.branch[ix], p.trunk[ix]) for p, ix in zip(pools, sel, strict=True)]
+        sums = {
+            "batch_sum_interior": int(ii.sum()),
+            "batch_sum_atm": int(aa.sum()),
+            "batch_sum_boundary": int(bb.sum()),
+        }
+        return sub[0], sub[1], sub[2], sums
 
     # ------------------------------------------------------------------ Adam + RAR
 
@@ -360,8 +447,10 @@ class _Run:
         lr = adam_lr(cfg.adam, s.adam_step)
         for group in self.adam.param_groups:
             group["lr"] = lr
-        parts = self._loss()
+        interior, atm, boundary, batch_sums = self._batch()
+        parts = self._loss(interior, atm, boundary)
         s.counters["adam_closures"] += 1
+        self._check_finite(parts, "adam", s.adam_step + 1)
         self.adam.step()
         s.adam_step += 1
         entry: dict[str, Any] = {
@@ -373,6 +462,7 @@ class _Run:
             "boundary": float(parts.boundary),
             "atm": float(parts.atm),
             "closures": s.counters["adam_closures"],
+            **batch_sums,
             "elapsed_s": self.elapsed(),
         }
         s.timings["adam_s"] += time.perf_counter() - start
@@ -394,9 +484,9 @@ class _Run:
             s.interior,
             cfg.rar,
             warp=cfg.data.warp,
-            seed=cfg.data.seed_interior,
+            seed=derive_seed(cfg.seed, "interior"),
             offset=s.interior_offset,
-            rng=s.rng,
+            rng=s.rng_rar,
             chunk_size=cfg.chunk_size,
             step=s.adam_step,
         )
@@ -438,7 +528,7 @@ class _Run:
         s, cfg = self.state, self.cfg
         if cfg.lbfgs.extra_boundary and not s.extra_boundary_added:
             extra = sample_points(
-                cfg.lbfgs.extra_boundary, cfg.data.seed_extra_boundary, "boundary"
+                cfg.lbfgs.extra_boundary, derive_seed(cfg.seed, "extra_boundary"), "boundary"
             )
             more = to_points(extra.branch, extra.trunk, self.device)
             s.boundary = Points(
@@ -458,10 +548,20 @@ class _Run:
         total = cfg.lbfgs.iterations
 
         def closure() -> torch.Tensor:
-            parts = self._loss()
+            parts = self._full_loss()
             inner = _lbfgs_inner(opt)
             s.counters["lbfgs_closures"] += 1
-            s.lbfgs_log.append([float(inner.get("n_iter", 0)), float(parts.total)])
+            n_iter = int(inner.get("n_iter", 0))
+            self._check_finite(parts, "lbfgs", n_iter)
+            s.lbfgs_log.append(
+                [
+                    float(n_iter),
+                    float(parts.total),
+                    float(parts.interior),
+                    float(parts.boundary),
+                    float(parts.atm),
+                ]
+            )
             return parts.total
 
         while s.stage == "lbfgs" and s.counters["lbfgs_iterations"] < total:
@@ -476,6 +576,7 @@ class _Run:
             now = int(inner["n_iter"])
             s.counters["lbfgs_iterations"] = now
             s.counters["lbfgs_segments"] += 1
+            previous = s.lbfgs_segments[-1]["loss_at_segment_start"] if s.lbfgs_segments else None
             s.lbfgs_segments.append(
                 {
                     "iterations_before": done,
@@ -483,6 +584,11 @@ class _Run:
                     "requested": want,
                     "closures": s.counters["lbfgs_closures"] - closures_before,
                     "loss_at_segment_start": head_loss,
+                    # Positive: the previous segment lowered the loss. <= 0 is recorded.
+                    "loss_decrease_over_previous_segment": None
+                    if previous is None
+                    else previous - head_loss,
+                    "val_residual": self.validate(),
                     "elapsed_s": self.elapsed(),
                 }
             )
@@ -497,11 +603,9 @@ class _Run:
                 s.lbfgs_stop = {
                     "iterations_done": now,
                     "requested_total": total,
-                    "reason": "torch LBFGS stopped inside a segment on a tolerance "
-                    "(gradient, direction, step or loss-change test)",
+                    "reason": "torch LBFGS ended a segment early although tolerance stops are "
+                    "disabled: a non-descent direction (g.d > 0) or an exactly zero gradient/step",
                     "max_abs_grad_at_stop": grad_max,
-                    "tolerance_grad": cfg.lbfgs.tolerance_grad,
-                    "tolerance_change": cfg.lbfgs.tolerance_change,
                 }
                 break
             if now < total:
@@ -514,7 +618,7 @@ class _Run:
         s = self.state
         if s.final is None:
             # Final loss at the final weights. Counted apart from the optimizer's own closures.
-            parts = self._loss()
+            parts = self._full_loss()
             s.counters["diagnostic_evals"] += 1
             s.final = {
                 "total": float(parts.total),
@@ -562,6 +666,12 @@ class _Run:
                 "torch_func_evals": int(inner.get("func_evals", 0)),
                 "torch_n_iter": int(inner.get("n_iter", 0)),
                 "stopped_early": s.lbfgs_stop,
+                "segments_without_loss_decrease": [
+                    seg["iterations_before"]
+                    for seg in s.lbfgs_segments
+                    if seg["loss_decrease_over_previous_segment"] is not None
+                    and seg["loss_decrease_over_previous_segment"] <= 0.0
+                ],
                 "pool_boundary_rows": len(s.boundary),
             },
             "rar": {"events": s.rar_events},
@@ -589,6 +699,18 @@ def run_training(cfg: TrainConfig, out: Path, *, resume: Path | None = None) -> 
     overwriting a previous run's ``ckpt_latest.pt`` would destroy the thing resume depends on.
     """
     out.mkdir(parents=True, exist_ok=True)
+    with (out / ".run.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(
+                f"{out} is locked by another running job (.run.lock). Two jobs writing the same "
+                "checkpoints would corrupt the run; wait for it or use another --out."
+            ) from exc
+        return _run_locked(cfg, out, resume)
+
+
+def _run_locked(cfg: TrainConfig, out: Path, resume: Path | None) -> TrainResult:
     if resume is None and any(out.glob("ckpt_*.pt")):
         raise ValueError(
             f"{out} already holds checkpoints. Use --resume-latest to continue that run, or "

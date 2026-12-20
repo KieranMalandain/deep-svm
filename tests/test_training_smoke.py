@@ -7,11 +7,12 @@ versus closure-evaluation counters; deterministic closures; and checkpoint-resum
 from EVERY snapshot the loop writes (before and after RAR, mid-Adam, mid-L-BFGS).
 
 Resume equivalence is asserted as: identical counters, RNG state, pools and stage (exact) and
-weights/optimizer/history within 1e-12. The same process on the same machine gives bit-identical
-results (the smoke run reports max difference 0.0); the 1e-12 allowance exists because a thread
-schedule or BLAS build on another platform may reorder a reduction, which is a platform fact and
-not a restart bug (the A02 lesson). It is ~4 orders of magnitude below any real divergence, which
-changes weights by at least the Adam step size ~1e-4 x lr.
+weights/optimizer/history within a per-leaf RELATIVE 1e-10. The same process on the same machine
+gives bit-identical results (the smoke run reports 0.0); the allowance exists because a thread
+count or BLAS build on another platform may reorder a reduction (a single-thread resume was
+measured at 3.6e-12 ABSOLUTE in L-BFGS curvature history whose entries are ~1e3, i.e. ~1e-15
+relative). That is a platform fact, not a restart bug (the A02 lesson). A real restart bug (a
+missed RAR event, RNG or optimizer state) changes weights by O(lr), ~1e-3 relative or more.
 """
 
 from __future__ import annotations
@@ -29,16 +30,28 @@ import yaml
 from deep_svm.config import ROOT, AdamSettings, TrainConfig, train_config
 from deep_svm.frozen import FrozenGrid
 from deep_svm.model import DeepONet, DeepONetConfig
-from deep_svm.pde import Points, apply_operator, derivatives, evaluate_loss, operator_value
+from deep_svm.pde import (
+    LossParts,
+    Points,
+    apply_operator,
+    derivatives,
+    evaluate_loss,
+    operator_value,
+)
 from deep_svm.pipeline import run_train
 from deep_svm.sampling import sample_points
 from deep_svm.schema import OUTPUTS
 from deep_svm.scorecard import scorecard
-from deep_svm.train.checkpoint import diff_checkpoints, load_checkpoint
+from deep_svm.train.checkpoint import (
+    diff_checkpoints,
+    load_checkpoint,
+    newest_checkpoint,
+)
 from deep_svm.train.evaluate import _kink_split, jump_rows, predict, unit_delta_jump
-from deep_svm.train.loop import run_training
+from deep_svm.train.loop import NonFiniteLossError, draw_batch_indices, run_training
 from deep_svm.train.rar import abs_residual, refine, to_points
 from deep_svm.train.schedule import adam_lr
+from deep_svm.train.seeds import derive_seed, stream_rng
 
 F64 = torch.float64
 CPU = torch.device("cpu")
@@ -55,13 +68,14 @@ TINY: dict[str, Any] = {
         "atm": 8,
         "boundary": 8,
         "validation": 16,
-        "seed_interior": 1,
-        "seed_atm": 2,
-        "seed_boundary": 3,
-        "seed_validation": 4,
-        "seed_extra_boundary": 5,
     },
-    "adam": {"steps": 6, "lr0": 1e-3, "halving_steps": 4},
+    "adam": {
+        "steps": 6,
+        "lr0": 1e-3,
+        "halving_steps": 4,
+        "batching": "minibatch",
+        "batch": {"interior": 24, "atm": 4, "boundary": 4},
+    },
     "rar": {"every": 3, "candidates": 20, "replace": 7},
     "lbfgs": {"iterations": 4, "history": 5, "extra_boundary": 4, "segment": 2},
     "checkpoint": {"adam_every": 2},
@@ -107,13 +121,23 @@ def test_plan_sizes_are_what_the_configs_say():
     assert (full.adam.steps, full.lbfgs.iterations, full.lbfgs.history) == (10_000, 5000, 20)
     assert (full.rar.every, full.rar.candidates, full.rar.replace) == (500, 50_000, 20_000)
     assert full.lbfgs.extra_boundary == 2048 and full.adam.halving_steps == 2000
+    # Plan section 3 (v1.1): Adam minibatches 2,048 / 512 / 512, seed 17 first.
+    assert full.adam.batching == "minibatch" and full.adam.batch is not None
+    assert (full.adam.batch.interior, full.adam.batch.atm, full.adam.batch.boundary) == (
+        2048, 512, 512,
+    )  # fmt: skip
+    assert full.seed == smoke.seed == 17
 
 
 def test_invalid_configs_fail_at_the_boundary():
     with pytest.raises(ValueError, match="cannot exceed"):
         tiny(rar={"replace": 21})
-    with pytest.raises(ValueError, match="own Sobol seed"):
-        tiny(data={"seed_atm": 1})
+    with pytest.raises(ValueError, match="needs adam.batch"):
+        tiny(adam={"batch": None})
+    with pytest.raises(ValueError, match="remove adam.batch"):
+        tiny(adam={"batching": "full"})
+    with pytest.raises(ValueError, match="cannot exceed the pool"):
+        tiny(adam={"batch": {"interior": 65, "atm": 4, "boundary": 4}})
     with pytest.raises(ValueError, match="Extra inputs"):
         TrainConfig.model_validate({**TINY, "learning_rate": 1.0})
 
@@ -122,7 +146,7 @@ def test_invalid_configs_fail_at_the_boundary():
 
 
 def test_learning_rate_schedule_is_continuous_and_halves_every_2000():
-    s = AdamSettings(steps=10_000, lr0=1e-4, halving_steps=2000)
+    s = AdamSettings(steps=10_000, lr0=1e-4, halving_steps=2000, batching="full")
     assert adam_lr(s, 0) == 1e-4
     assert adam_lr(s, 2000) == pytest.approx(5e-5, rel=1e-15)
     assert adam_lr(s, 4000) == pytest.approx(2.5e-5, rel=1e-15)
@@ -130,7 +154,9 @@ def test_learning_rate_schedule_is_continuous_and_halves_every_2000():
     assert adam_lr(s, 1) < 1e-4
     lrs = [adam_lr(s, k) for k in range(0, 10_000, 250)]
     assert all(a > b for a, b in zip(lrs, lrs[1:], strict=False))
-    stair = AdamSettings(steps=10_000, lr0=1e-4, halving_steps=2000, schedule="staircase")
+    stair = AdamSettings(
+        steps=10_000, lr0=1e-4, halving_steps=2000, schedule="staircase", batching="full"
+    )
     assert [adam_lr(stair, k) for k in (0, 1999, 2000, 3999, 4000)] == [
         1e-4, 1e-4, 5e-5, 5e-5, 2.5e-5,
     ]  # fmt: skip
@@ -403,7 +429,8 @@ def test_resume_from_every_snapshot_matches_the_uninterrupted_run(tiny_run, tmp_
         resumed = run_training(cfg, tmp_path / snap.stem, resume=snap)
         diff = diff_checkpoints(reference, load_checkpoint(resumed.final_checkpoint))
         assert diff["mismatches"] == [], (snap.stem, diff["mismatches"][:3])
-        assert diff["max_abs"] <= 1e-12, (snap.stem, diff["max_abs_by_section"])
+        # Relative to each leaf's own scale: L-BFGS curvature history reaches ~1e3, weights ~1e-1.
+        assert diff["max_rel"] <= 1e-10, (snap.stem, diff["max_rel_by_section"])
 
 
 def test_resume_refuses_a_different_config(tiny_run, tmp_path: Path):
@@ -545,3 +572,222 @@ def test_score_validation_end_to_end_on_the_real_labels():
     )
     assert summary["rows"] == 2 * 16 * 101
     assert {r["output"] for r in summary["slices"]} == set(OUTPUTS)
+
+
+# ============================================================== review fixes (B1, I1-I7)
+
+
+def test_adam_learning_rate_is_actually_applied_to_the_optimizer(tiny_run):
+    """The optimizer's own param_group lr after update k equals adam_lr(k - 1).
+
+    Dropping ``group["lr"] = lr`` leaves every other test green (the recorded history lr is
+    computed separately), so this reads the lr back from the saved Adam state.
+    """
+    cfg, out, _ = tiny_run
+    for step in (2, 4):
+        payload = load_checkpoint(out / f"ckpt_adam_{step:06d}.pt")
+        used = payload["adam"]["param_groups"][0]["lr"]
+        assert used == adam_lr(cfg.adam, step - 1) != cfg.adam.lr0
+        assert payload["lr_next"] == adam_lr(cfg.adam, step)
+
+
+def test_adam_minibatch_update_matches_a_closed_form_step(tmp_path: Path):
+    """One in-loop update on a minibatch equals p - lr g / (|g| + eps) with g from those rows."""
+    cfg = tiny(adam={"steps": 1}, rar={"every": 1000}, lbfgs={"iterations": 0})
+    result = run_training(cfg, tmp_path)
+    after = load_checkpoint(result.final_checkpoint)["model"]
+    # Rebuild the same start, the same batch and the same gradient independently.
+    from deep_svm.train.loop import _build_model, _fresh_state
+
+    model = _build_model(cfg, CPU)
+    state = _fresh_state(cfg, CPU)
+    ii, aa, bb = draw_batch_indices(state.rng_batch, cfg.adam.batch, (64, 8, 8))  # type: ignore[arg-type]
+    pick = [torch.as_tensor(x) for x in (ii, aa, bb)]
+    sets = [Points(p.branch[i], p.trunk[i]) for p, i in zip(
+        (state.interior, state.atm, state.boundary), pick, strict=True)]  # fmt: skip
+    model.zero_grad()
+    evaluate_loss(model, *sets, chunk_size=cfg.chunk_size, backward=True)
+    lr = adam_lr(cfg.adam, 0)
+    for name, p0 in model.named_parameters():
+        g = p0.grad
+        assert g is not None
+        expected = p0.detach() - lr * g / (g.abs() + cfg.adam.eps)
+        assert torch.allclose(expected, after[name], rtol=0, atol=1e-14), name
+
+
+def test_r_and_b_draw_identical_batch_indices_and_streams():
+    """Plan section 3: paired seeds reuse batch indices, Sobol draws, replacement RNG, init."""
+    r, b = (train_config(Path(f"config/baseline_{k}.yaml")) for k in "rb")
+    sizes, pools = r.adam.batch, (r.data.interior, r.data.atm, r.data.boundary)
+    assert sizes is not None and r.seed == b.seed
+    rng_r, rng_b = stream_rng(r.seed, "batch"), stream_rng(b.seed, "batch")
+    for _ in range(3):
+        for x, y in zip(
+            draw_batch_indices(rng_r, sizes, pools),
+            draw_batch_indices(rng_b, sizes, pools),
+            strict=True,
+        ):
+            assert np.array_equal(x, y) and len(set(x.tolist())) == len(x)
+    assert rng_r.bit_generator.state == rng_b.bit_generator.state
+    # Same underlying Sobol rows (u_x differs only through the warp), same RAR slot stream.
+    for stream in ("interior", "atm", "boundary", "extra_boundary", "validation"):
+        assert derive_seed(r.seed, stream) == derive_seed(b.seed, stream)
+    assert (
+        len(
+            {
+                derive_seed(17, k)
+                for k in ("interior", "atm", "boundary", "extra_boundary", "validation")
+            }
+        )
+        == 5
+    )
+    assert derive_seed(17, "interior") != derive_seed(29, "interior")
+
+
+def test_r_and_b_runs_see_the_same_batches_and_the_same_held_out_set(tmp_path: Path):
+    runs = {}
+    for warp in ("R", "B"):
+        cfg = tiny(data={"warp": warp}, lbfgs={"iterations": 0})
+        res = run_training(cfg, tmp_path / warp)
+        runs[warp] = load_checkpoint(res.final_checkpoint)
+    for h_r, h_b in zip(runs["R"]["history"], runs["B"]["history"], strict=True):
+        for key in ("batch_sum_interior", "batch_sum_atm", "batch_sum_boundary"):
+            assert h_r[key] == h_b[key]
+    assert runs["R"]["rng"]["numpy_batch"] == runs["B"]["rng"]["numpy_batch"]
+    # Held-out set is uniform in x and warp-independent, so val_residual is comparable.
+    from deep_svm.train.loop import _validation_points
+
+    v_r, v_b = (_validation_points(tiny(data={"warp": w}), CPU) for w in ("R", "B"))
+    assert torch.equal(v_r.trunk, v_b.trunk) and torch.equal(v_r.branch, v_b.branch)
+    # The training pools themselves DO differ (the warp), the point of the comparison.
+    assert not torch.equal(
+        runs["R"]["pools"]["interior"]["trunk"], runs["B"]["pools"]["interior"]["trunk"]
+    )
+
+
+def test_full_batching_mode_runs_resumes_and_draws_no_batches(tmp_path: Path):
+    cfg = tiny(adam={"batching": "full", "batch": None})
+    ref = run_training(cfg, tmp_path / "ref")
+    summary_state = load_checkpoint(ref.final_checkpoint)
+    assert "batch_sum_interior" not in summary_state["history"][0]
+    assert summary_state["rng"]["numpy_batch"] == stream_rng(cfg.seed, "batch").bit_generator.state
+    resumed = run_training(cfg, tmp_path / "res", resume=tmp_path / "ref" / "ckpt_adam_000002.pt")
+    diff = diff_checkpoints(summary_state, load_checkpoint(resumed.final_checkpoint))
+    assert diff["mismatches"] == [] and diff["max_rel"] <= 1e-10
+
+
+def test_minibatch_uses_fewer_rows_but_gives_the_same_loss_scale(tmp_path: Path):
+    """A minibatch step is a different (noisier) gradient from the full-pool step, by design."""
+    full = run_training(tiny(adam={"batching": "full", "batch": None}), tmp_path / "f")
+    mini = run_training(tiny(), tmp_path / "m")
+    f0 = load_checkpoint(full.final_checkpoint)["history"][0]["total"]
+    m0 = load_checkpoint(mini.final_checkpoint)["history"][0]["total"]
+    assert f0 != m0 and 0.1 < m0 / f0 < 10
+
+
+def test_diff_reports_nan_against_finite_as_a_mismatch():
+    a = {"model": {"w": torch.tensor([1.0, 2.0])}, "x": 1.0}
+    b = {"model": {"w": torch.tensor([1.0, float("nan")])}, "x": 1.0}
+    d = diff_checkpoints(a, b)
+    assert not d["bit_identical"] and d["max_abs"] == float("inf")
+    assert any("NaN" in m for m in d["mismatches"])
+    both = diff_checkpoints(b, {"model": {"w": torch.tensor([1.0, float("nan")])}, "x": 1.0})
+    assert both["bit_identical"]
+    c = diff_checkpoints({"loss": 1.0, "model": {}}, {"loss": float("nan"), "model": {}})
+    assert c["max_abs"] == float("inf") and c["mismatches"]
+
+
+def test_nonfinite_loss_fails_loudly_with_a_forensic_checkpoint(tmp_path: Path, monkeypatch):
+    import deep_svm.train.loop as loop
+
+    real = loop.evaluate_loss
+    calls = {"n": 0}
+
+    def poisoned(*args: Any, **kwargs: Any):
+        parts = real(*args, **kwargs)
+        calls["n"] += 1
+        if calls["n"] == 3:
+            return LossParts(parts.total * float("nan"), parts.interior, parts.boundary, parts.atm)
+        return parts
+
+    monkeypatch.setattr(loop, "evaluate_loss", poisoned)
+    with pytest.raises(NonFiniteLossError, match=r"adam at step 3"):
+        run_training(tiny(), tmp_path)
+    assert (tmp_path / "ckpt_nonfinite_adam_000003.pt").exists()
+    # Forensic files are never restart points.
+    assert newest_checkpoint(tmp_path) is not None
+    assert "nonfinite" not in newest_checkpoint(tmp_path).name  # type: ignore[union-attr]
+
+
+def test_nonfinite_loss_in_lbfgs_is_caught_too(tmp_path: Path, monkeypatch):
+    import deep_svm.train.loop as loop
+
+    real = loop.evaluate_loss
+    calls = {"n": 0}
+
+    def poisoned(*args: Any, **kwargs: Any):
+        parts = real(*args, **kwargs)
+        calls["n"] += 1
+        if calls["n"] == 6 + 2:  # six Adam updates, then the second L-BFGS closure
+            return LossParts(parts.total * float("inf"), parts.interior, parts.boundary, parts.atm)
+        return parts
+
+    monkeypatch.setattr(loop, "evaluate_loss", poisoned)
+    with pytest.raises(NonFiniteLossError, match=r"lbfgs"):
+        run_training(tiny(), tmp_path)
+    assert list(tmp_path.glob("ckpt_nonfinite_lbfgs_*.pt"))
+
+
+def test_lbfgs_segmenting_is_trajectory_exact_with_tolerances_disabled(tmp_path: Path):
+    """With tolerance stops off, 8 iterations as 1x8, 2x4 or 8x1 give identical weights.
+
+    torch checks ``n_iter == max_iter`` before the progress tests, so with nonzero tolerances the
+    last iteration of a segment would skip a stop a long call takes; with them at 0 nothing differs.
+    """
+    finals = {}
+    for seg in (8, 2, 1):
+        cfg = tiny(lbfgs={"iterations": 8, "segment": seg})
+        res = run_training(cfg, tmp_path / f"s{seg}")
+        finals[seg] = load_checkpoint(res.final_checkpoint)["model"]
+        assert res.summary["lbfgs"]["iterations"] == 8
+        assert res.summary["lbfgs"]["stopped_early"] is None
+    for seg in (2, 1):
+        assert all(torch.equal(finals[8][k], finals[seg][k]) for k in finals[8])
+
+
+def test_lbfgs_log_has_components_and_segments_record_validation(tiny_run):
+    _, out, summary = tiny_run
+    payload = load_checkpoint(out / "ckpt_final.pt")
+    assert all(len(row) == 5 for row in payload["lbfgs_log"])
+    row = payload["lbfgs_log"][-1]
+    assert row[1] == pytest.approx(row[2] + row[3] + row[4], rel=1e-12)
+    assert all(seg["val_residual"] > 0 for seg in payload["lbfgs_segments"])
+    assert summary["lbfgs"]["segments_without_loss_decrease"] == []
+
+
+def test_a_second_job_cannot_use_a_locked_run_directory(tmp_path: Path):
+    import fcntl
+
+    with (tmp_path / ".run.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(ValueError, match="locked by another running job"):
+            run_training(tiny(), tmp_path)
+    run_training(tiny(), tmp_path)  # lock released: the same directory works
+
+
+def test_resume_latest_falls_back_to_the_newest_named_checkpoint(tmp_path: Path):
+    import os
+
+    cfg = tiny()
+    run_training(cfg, tmp_path)
+    (tmp_path / "ckpt_latest.pt").unlink()
+    for path in tmp_path.glob("ckpt_*.pt"):
+        os.utime(path, (1000, 1000))
+    os.utime(tmp_path / "ckpt_final.pt", (2000, 2000))
+    (tmp_path / "ckpt_nonfinite_adam_000001.pt").write_bytes(b"x")
+    os.utime(tmp_path / "ckpt_nonfinite_adam_000001.pt", (9999, 9999))  # newest, but forensic
+    assert newest_checkpoint(tmp_path) == tmp_path / "ckpt_final.pt"
+    again = run_train(cfg, tmp_path, None, True)
+    assert again["stage"] == "done"
+    assert (tmp_path / "ckpt_latest.pt").exists()  # rewritten through the atomic path
+    assert newest_checkpoint(tmp_path / "nowhere") is None

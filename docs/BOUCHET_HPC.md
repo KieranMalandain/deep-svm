@@ -78,16 +78,21 @@ Resume check on the GPU, the same one the laptop smoke did: resume from
 `uv run python run.py checkpoint-diff <uninterrupted>/ckpt_final.pt <resumed>/ckpt_final.pt`.
 On the laptop CPU the difference is exactly 0.0. **On a GPU nobody has measured it**: reduction
 order on CUDA is not guaranteed to repeat, so report the number you get and do not assert
-bit-identity. A difference near 1e-12 is a floating-point reordering; anything that grows with the
-number of steps, or any counter/RNG mismatch, is a restart bug.
+bit-identity. `checkpoint-diff` prints the max absolute AND the per-leaf relative difference per
+section. Judge the RELATIVE one: a single-thread resume on the laptop gave 3.6e-12 absolute in the
+L-BFGS curvature history because its entries are ~1e3 (about 1e-15 relative). A relative difference
+near 1e-10 or below in every section, with every counter, RNG state and pool exactly equal, is
+floating-point reordering; a difference that is larger, grows with the number of steps, or any
+counter/RNG/pool mismatch, is a restart bug.
 
 **Chunk size on a GPU.** The baseline YAMLs keep the plan's starting `chunk_size: 2048`. That size
 is a CPU-memory choice; a GPU launches ~1,700 small autograd operations per chunk, so at 2,048
-rows per chunk a closure is launch-bound (inference, see the findings forecast), not FLOP-bound.
-The gradient does not depend on the chunk size (tested at rtol 1e-10), peak memory is about
-170 KB per row on CPU (measured RSS slope; GPU not measured), so 32,768 rows is ~6 GB. Time the
-smoke config at 2,048, 8,192 and 32,768 on the GPU and pick one value for BOTH baselines before the
-first launch. R and B must share it, and it is part of the config fingerprint.
+rows per chunk an L-BFGS closure over the whole pool (about 100 chunks) is launch-bound (inference,
+see the findings forecast), not FLOP-bound. Adam minibatches are 3,072 rows, so they are one
+chunk either way. The gradient does not depend on the chunk size (tested at rtol 1e-10), peak
+memory is about 170 KB per row on CPU (measured RSS slope; GPU not measured), so 32,768 rows is
+~6 GB. Time the smoke config at 2,048, 8,192 and 32,768 on the GPU and pick one value for BOTH
+baselines before the first launch. R and B must share it, and it is part of the config fingerprint.
 
 ## 4. Submit a training run
 
@@ -105,7 +110,7 @@ GPU rather than training on CPU.
 **Restart.** `--resume-latest` continues from `RUN_DIR/ckpt_latest.pt` if it exists, otherwise starts
 fresh, and refuses to resume under a different config (fingerprint check). After a node failure or
 preemption `--requeue` reruns the script and it continues from the last checkpoint. After a
-`TIMEOUT` Slurm does not requeue: run the same `sbatch` command again. Checkpoints are written at
+`TIMEOUT` Slurm does not requeue: run the same `sbatch` command again. `--resume-latest` uses `ckpt_latest.pt` and, if that is missing, the newest named checkpoint. One job per `RUN_DIR`: the script takes `flock` on `RUN_DIR/.slurm.lock` and `run.py` refuses a directory whose `.run.lock` is held, so a duplicate `sbatch` fails fast instead of clobbering checkpoints. A requeued job appends to its log (`--open-mode=append`). Checkpoints are written at
 both sides of every RAR event (every 500 Adam updates) and after every 250 L-BFGS iterations, so
 at most that much work is lost. Expect roughly 2 GB per run in `RUN_DIR` (estimated from the smoke
 checkpoint sizes: ~17 MB per Adam-stage snapshot, ~62 MB per L-BFGS snapshot).
@@ -139,10 +144,10 @@ Bouchet, compare **values with a stated tolerance**, not hashes. Proposal, not y
 
 Training writes, under `RUN_DIR`: `summary.json` (losses per phase, counters, wall times, peak
 memory, environment), `history.json` (every Adam step, every L-BFGS closure, RAR events) and the
-checkpoints. Pull the JSON and the final checkpoint; leave the other checkpoints on scratch:
+checkpoints. Pull the JSON, the final checkpoint and `ckpt_adam_end.pt` (plan section 3 wants predictions before and after the optimizer change, so both ends need scoring); leave the other checkpoints on scratch:
 
 ```bash
-rsync -av <NETID>@<BOUCHET_LOGIN_HOST>:<SCRATCH>/deep-svm/runs/baseline_r/{summary.json,history.json,ckpt_final.pt} \
+rsync -av <NETID>@<BOUCHET_LOGIN_HOST>:<SCRATCH>/deep-svm/runs/baseline_r/{summary.json,history.json,ckpt_adam_end.pt,ckpt_final.pt} \
   data/b_runs/baseline_r/
 uv run python run.py eval --checkpoint data/b_runs/baseline_r/ckpt_final.pt --grid headline --out data/b_runs/baseline_r/eval
 uv run python run.py eval --checkpoint data/b_runs/baseline_r/ckpt_final.pt --grid dense_strike --out data/b_runs/baseline_r/eval

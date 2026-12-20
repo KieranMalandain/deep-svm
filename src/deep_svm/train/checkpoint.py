@@ -53,6 +53,19 @@ def load_checkpoint(path: Path, device: str | torch.device = "cpu") -> dict[str,
     return payload
 
 
+def newest_checkpoint(out: Path) -> Path | None:
+    """Where ``--resume-latest`` continues from: ``ckpt_latest.pt``, else the newest named file.
+
+    The fallback covers a job killed between writing a named checkpoint and writing latest (or a
+    deleted latest). Forensic ``ckpt_nonfinite_*`` files are never restart points.
+    """
+    latest = out / "ckpt_latest.pt"
+    if latest.exists():
+        return latest
+    named = [p for p in out.glob("ckpt_*.pt") if "nonfinite" not in p.name]
+    return max(named, key=lambda p: p.stat().st_mtime, default=None)
+
+
 def _leaves(obj: Any, path: str = "") -> Iterator[tuple[str, Any]]:
     if isinstance(obj, dict):
         for key in sorted(obj, key=str):
@@ -69,14 +82,19 @@ def _leaves(obj: Any, path: str = "") -> Iterator[tuple[str, Any]]:
 def diff_checkpoints(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     """Compare two payloads leaf by leaf.
 
-    Returns the maximum absolute difference per top-level section (``model``, ``adam``,
-    ``lbfgs``, ``pools``, ``history``, ...) for numeric leaves, the list of non-numeric or
-    structural mismatches, and ``bit_identical`` (every numeric difference exactly 0 and no
-    mismatch). NaN compares equal to NaN: a bitwise-equal run must not be called different
-    because both hit the same NaN.
+    Returns, per top-level section (``model``, ``adam``, ``lbfgs``, ``pools``, ``history``, ...),
+    the maximum ABSOLUTE difference and the maximum RELATIVE difference of numeric leaves (each
+    leaf's max |a - b| divided by that leaf's max |a|, so a curvature history of size 1e3 and a
+    weight of size 1e-2 are judged on their own scales), the list of non-numeric or structural
+    mismatches, and ``bit_identical`` (every difference exactly 0 and no mismatch).
+
+    NaN equal to NaN is identical (a bitwise-equal run must not be called different because both
+    hit the same NaN), but NaN against a finite value is a mismatch with an infinite difference:
+    ``nan_to_num`` must never turn "one run diverged" into "no difference".
     """
     left, right = dict(_leaves(a)), dict(_leaves(b))
     max_abs: dict[str, float] = {}
+    max_rel: dict[str, float] = {}
     mismatches: list[str] = []
     for path in sorted(set(left) | set(right)):
         if path not in left or path not in right:
@@ -90,27 +108,49 @@ def diff_checkpoints(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
                 continue
             if x.numel() == 0:
                 continue
-            same = (x == y) | (torch.isnan(x) & torch.isnan(y)) if x.is_floating_point() else x == y
-            if same.all():
-                delta = 0.0
+            if x.is_floating_point():
+                nan_x, nan_y = torch.isnan(x), torch.isnan(y)
+                one_sided = nan_x ^ nan_y
+                same = (x == y) | (nan_x & nan_y)
             else:
-                delta = float((x.to(torch.float64) - y.to(torch.float64)).abs().nan_to_num().max())
+                one_sided = torch.zeros_like(x, dtype=torch.bool)
+                same = x == y
+            if bool(one_sided.any()):
+                mismatches.append(f"{path}: NaN in only one checkpoint")
+                delta, rel = float("inf"), float("inf")
+            elif bool(same.all()):
+                delta, rel = 0.0, 0.0
+            else:
+                diff = (x.to(torch.float64) - y.to(torch.float64)).abs()
+                delta = float(diff[~(torch.isnan(x) & torch.isnan(y))].max())
+                scale = float(x.to(torch.float64).abs().nan_to_num().max())
+                rel = delta / scale if scale > 0 else float("inf")
         elif isinstance(x, bool | str) or x is None or isinstance(y, bool | str) or y is None:
             if x != y:
                 mismatches.append(f"{path}: {x!r} != {y!r}")
             continue
         elif isinstance(x, int | float) and isinstance(y, int | float):
-            both_nan = x != x and y != y
-            delta = 0.0 if x == y or both_nan else abs(float(x) - float(y))
+            nan_x, nan_y = x != x, y != y
+            if nan_x != nan_y:
+                mismatches.append(f"{path}: NaN in only one checkpoint")
+                delta = rel = float("inf")
+            elif x == y or nan_x:
+                delta = rel = 0.0
+            else:
+                delta = abs(float(x) - float(y))
+                rel = delta / abs(float(x)) if x != 0 else float("inf")
             if isinstance(x, int) and isinstance(y, int) and x != y:
                 mismatches.append(f"{path}: {x} != {y}")
         else:
             mismatches.append(f"{path}: incomparable types {type(x).__name__}/{type(y).__name__}")
             continue
         max_abs[section] = max(max_abs.get(section, 0.0), delta)
+        max_rel[section] = max(max_rel.get(section, 0.0), rel)
     return {
         "max_abs_by_section": max_abs,
+        "max_rel_by_section": max_rel,
         "max_abs": max(max_abs.values(), default=0.0),
+        "max_rel": max(max_rel.values(), default=0.0),
         "mismatches": mismatches,
         "bit_identical": not mismatches and all(v == 0.0 for v in max_abs.values()),
         "leaves_compared": len(left),
