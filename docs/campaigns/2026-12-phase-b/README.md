@@ -20,7 +20,7 @@ label them so, and never present them as the Phase B baseline.
 | --- | --- | --- |
 | [B01](tasks/B01.md) | **Mac CPU pilot setup** · pilot R/B configs (full Phase B recipe, L-BFGS cut to 500 iterations) and a detached Mac launch script | Ready |
 | [B02](tasks/B02.md) | **Stress PDE and Fig. 3** · run Phase A's optional A05 on this epic | Ready, parallel with B01 |
-| [B03](tasks/B03.md) | **Mac pilot evaluation** · scorecards, A1 on trained weights, dense-strike Delta, paired R vs B, measured L-BFGS cost | Pilot finished (Ready) |
+| [B03](tasks/B03.md) | **Mac pilot evaluation** · scorecards, A1 on trained weights, dense-strike Delta, paired R vs B, measured L-BFGS cost | Merged (`518cd78`) |
 | B04 | **Bouchet bring-up** · preflight GO, chunk size, measured forecast | Bouchet access and driver |
 | B05+ | **Seed 17, then 29 and 43, full R and B on Bouchet**; Gate B | B04 GO |
 
