@@ -16,6 +16,7 @@ offset is checkpointed state; it is how the same candidates are drawn again afte
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 import numpy as np
@@ -25,6 +26,11 @@ from deep_svm.config import RarSettings
 from deep_svm.model import DeepONet
 from deep_svm.pde import Points, residual
 from deep_svm.sampling import Kind, sample_points
+
+
+def _int_hash(indices: np.ndarray) -> str:
+    """SHA-256 of an index array as little-endian int64, independent of the platform's int size."""
+    return hashlib.sha256(np.ascontiguousarray(indices, dtype="<i8").tobytes()).hexdigest()
 
 
 def to_points(branch: np.ndarray, trunk: np.ndarray, device: torch.device) -> Points:
@@ -77,6 +83,11 @@ def refine(
     )
     event = {
         "step": step,
+        # Review I9: on another device the scores differ in the last bits, and an argsort tie at the
+        # rank cutoff would silently choose different rows. These make that auditable: identical
+        # hashes mean the same rows were selected and replaced.
+        "best_sha256": _int_hash(best),
+        "slots_sha256": _int_hash(slots),
         "candidates": settings.candidates,
         "replaced": settings.replace,
         "changed_rows": changed,

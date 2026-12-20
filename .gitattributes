@@ -25,3 +25,6 @@
 
 # uv.lock is generated. Marked so review tools stop asking you to read it.
 uv.lock linguist-generated=true
+
+# The commit a `git archive` export came from (provenance.py reads it when there is no .git).
+SOURCE_COMMIT export-subst

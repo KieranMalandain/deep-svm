@@ -13,7 +13,12 @@ from deep_svm.plotting import smoke_figure
 from deep_svm.reference import engine_manifest, quantlib_price, reference_record
 from deep_svm.schema import conform_queries, conform_results, digest, read_rows
 from deep_svm.scorecard import scorecard
-from deep_svm.train.checkpoint import diff_checkpoints, load_checkpoint, newest_checkpoint
+from deep_svm.train.checkpoint import (
+    REL_TOL,
+    diff_checkpoints,
+    load_checkpoint,
+    newest_checkpoint,
+)
 from deep_svm.train.evaluate import (
     jump_table,
     model_from_checkpoint,
@@ -93,14 +98,20 @@ def run_label_verify(cfg: LabelRun, chunk: str | None) -> dict[str, Any]:
 
 
 def run_train(
-    cfg: TrainConfig, out: Path, resume: Path | None, resume_latest: bool
+    cfg: TrainConfig,
+    out: Path,
+    resume: Path | None,
+    resume_latest: bool,
+    *,
+    config_path: Path | None = None,
+    allow_dirty: bool = False,
 ) -> dict[str, Any]:
     if resume is not None and resume_latest:
         raise ValueError("choose one of --resume and --resume-latest")
     if resume_latest:
         # The first launch of a requeued job has no checkpoint yet and starts fresh.
         resume = newest_checkpoint(out)
-    result = run_training(cfg, out, resume=resume)
+    result = run_training(cfg, out, resume=resume, config_path=config_path, allow_dirty=allow_dirty)
     return {
         "out": str(result.out),
         "final_checkpoint": str(result.final_checkpoint),
@@ -141,5 +152,9 @@ def run_jump_check(checkpoint: Path) -> dict[str, Any]:
     return {"checkpoint": str(checkpoint), "stage": payload["stage"], **jump_table(model)}
 
 
-def run_checkpoint_diff(left: Path, right: Path) -> dict[str, Any]:
-    return diff_checkpoints(load_checkpoint(left), load_checkpoint(right))
+def run_checkpoint_diff(
+    left: Path, right: Path, mode: str = "exact", rel_tol: float = REL_TOL
+) -> dict[str, Any]:
+    return diff_checkpoints(
+        load_checkpoint(left), load_checkpoint(right), mode=mode, rel_tol=rel_tol
+    )

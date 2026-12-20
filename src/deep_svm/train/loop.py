@@ -40,6 +40,14 @@ Design choices worth knowing:
 * ``max_eval`` is set large. torch's default is ``max_iter * 5 // 4`` closure calls per ``step``,
   which with strong-Wolfe line searches silently truncates a "5000 iteration" run well short of
   5000 iterations.
+* Graceful stop (review I1). ``run_training`` installs a SIGUSR1 handler that only sets a flag.
+  The loop acts on it at SAFE POINTS only: after an Adam update (and its checkpoint), after a RAR
+  event, and between L-BFGS segments. It never acts inside a closure or an ``optimizer.step`` (the
+  optimizer's internal state is not resumable mid-step). At a safe point the state is exactly the
+  state a regular checkpoint holds, so a resumed run equals the uninterrupted one. The process
+  then exits with code 75 (EX_TEMPFAIL) and ``slurm_train.sh`` requeues. One L-BFGS segment is
+  the longest stretch between safe points, so ``lbfgs.segment`` x seconds-per-iteration must fit
+  inside the ``--signal=B:USR1@<lead>`` lead time; ``run.py preflight`` (P7/P8) measures it.
 * Gradients are accumulated in chunks inside ``pde.evaluate_loss(..., backward=True)``, which
   ADDS to ``.grad``; the closure zeroes gradients exactly once per evaluation (plan A6).
 """
@@ -50,9 +58,12 @@ import errno
 import fcntl
 import json
 import logging
+import os
 import platform
 import resource
+import signal
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,6 +72,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from deep_svm import provenance
 from deep_svm.config import BatchSizes, TrainConfig
 from deep_svm.model import DeepONet, DeepONetConfig
 from deep_svm.pde import Points, evaluate_loss, residual
@@ -111,6 +123,7 @@ class TrainState:
     lbfgs_stop: dict[str, Any] | None = None
     final: dict[str, Any] | None = None
     extra_boundary_added: bool = False
+    sessions: list[dict[str, Any]] = field(default_factory=list)
 
 
 # Errors flock returns on filesystems without lock support (some network/parallel filesystems).
@@ -119,6 +132,74 @@ _LOCK_UNSUPPORTED = {errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOLCK}
 
 class NonFiniteLossError(ValueError):
     """A loss or gradient became NaN/inf. ValueError so the CLI exits 2 with the message."""
+
+
+EXIT_INTERRUPTED = 75  # EX_TEMPFAIL: stopped at a safe point on SIGUSR1; requeue and resume
+EXIT_OOM = 3
+
+
+class TrainingInterrupted(Exception):
+    """SIGUSR1 was honoured at a safe point. A checkpoint to resume from has been written."""
+
+    def __init__(self, checkpoint: Path, where: str) -> None:
+        super().__init__(f"stopped at {where}; resume from {checkpoint}")
+        self.checkpoint, self.where = checkpoint, where
+
+
+class TrainingOutOfMemory(Exception):
+    """The device ran out of memory. ``oom.json`` records the state; no checkpoint was written."""
+
+    def __init__(self, record: Path, message: str) -> None:
+        super().__init__(f"out of memory ({message}); forensic record {record}")
+        self.record = record
+
+
+class StopFlag:
+    """Set by the SIGUSR1 handler, read at safe points. The handler does nothing else."""
+
+    def __init__(self) -> None:
+        self.requested = False
+
+    def __call__(self, signum: int, frame: Any) -> None:
+        self.requested = True
+
+
+_CUBLAS_VALUES = (":4096:8", ":16:8")
+
+
+def enforce_determinism(device: torch.device) -> None:
+    """On CUDA: demand a deterministic cuBLAS workspace and turn on deterministic algorithms.
+
+    ``CUBLAS_WORKSPACE_CONFIG`` must be in the environment BEFORE the first cuBLAS call, which
+    is why this runs before the model is built, and why a missing value is an error rather than
+    something to set here (setting it after CUDA is initialised does nothing). Review I4.
+    On CPU nothing changes: the committed Gate A smoke is bit-identical as it is.
+    """
+    if device.type != "cuda":
+        return
+    value = os.environ.get("CUBLAS_WORKSPACE_CONFIG")
+    if value not in _CUBLAS_VALUES:
+        raise ValueError(
+            f"CUBLAS_WORKSPACE_CONFIG is {value!r}; set it to one of {_CUBLAS_VALUES} in the job "
+            "environment before starting Python (scripts/slurm_train.sh does). CUDA runs are "
+            "only reproducible with a deterministic cuBLAS workspace."
+        )
+    torch.use_deterministic_algorithms(True)
+
+
+def restore_cuda_rng(saved: list[torch.Tensor]) -> int:
+    """Restore the CUDA generators that exist; returns how many were restored (review N5).
+
+    ``set_rng_state_all`` raises when fewer GPUs are visible than were saved (a requeue onto a
+    node with another ``CUDA_VISIBLE_DEVICES``). Nothing in training draws from the CUDA RNG, so
+    restoring the first ``min(saved, visible)`` states is exact for every state we could use.
+    """
+    if not torch.cuda.is_available():
+        return 0
+    count = min(len(saved), torch.cuda.device_count())
+    for index in range(count):
+        torch.cuda.set_rng_state(saved[index].cpu(), index)
+    return count
 
 
 def draw_batch_indices(
@@ -234,6 +315,16 @@ def _environment() -> dict[str, Any]:
     }
 
 
+def _warn_if_gpu_changed(previous: list[dict[str, Any]], current: dict[str, Any]) -> None:
+    """Review I6: a resumed run on another GPU model changes speed (and rounding) silently."""
+    old = (previous[-1].get("gpu") or {}).get("name") if previous else None
+    new = (current.get("gpu") or {}).get("name")
+    if old and new and old != new:
+        message = f"GPU changed on resume: {old!r} -> {new!r}"
+        log.warning(message)
+        current.setdefault("warnings", []).append(message)
+
+
 def checkpoint_payload(
     cfg: TrainConfig,
     state: TrainState,
@@ -256,7 +347,7 @@ def checkpoint_payload(
         "numpy_batch": state.rng_batch.bit_generator.state,
         "interior_sobol_offset": state.interior_offset,
     }
-    if torch.cuda.is_available():
+    if cfg.device == "cuda" and torch.cuda.is_available():
         rng["torch_cuda"] = torch.cuda.get_rng_state_all()
     return {
         "config_sha256": config_fingerprint(cfg),
@@ -279,6 +370,7 @@ def checkpoint_payload(
         "rar_events": state.rar_events,
         "final": state.final,
         # Volatile, excluded from equality checks (see checkpoint._VOLATILE).
+        "sessions": state.sessions,
         "elapsed_s": elapsed_s,
         "timings": dict(state.timings),
         "peak_rss_mb": _rss_mb(),
@@ -305,8 +397,8 @@ def _restore(
     rng_rar.bit_generator.state = payload["rng"]["numpy_rar"]
     rng_batch.bit_generator.state = payload["rng"]["numpy_batch"]
     torch.set_rng_state(payload["rng"]["torch_cpu"].cpu())
-    if "torch_cuda" in payload["rng"] and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all([t.cpu() for t in payload["rng"]["torch_cuda"]])
+    if "torch_cuda" in payload["rng"]:
+        restore_cuda_rng(payload["rng"]["torch_cuda"])
     state = TrainState(
         interior=Points(
             pools["interior"]["branch"].to(device), pools["interior"]["trunk"].to(device)
@@ -330,6 +422,7 @@ def _restore(
         lbfgs_stop=payload["lbfgs_stop"],
         final=payload["final"],
         extra_boundary_added=bool(payload["extra_boundary_added"]),
+        sessions=list(payload.get("sessions", [])),  # absent in checkpoints older than A06
     )
     lbfgs = None
     if payload["lbfgs"] is not None:
@@ -341,9 +434,18 @@ def _restore(
 class _Run:
     """Holds the live objects of one run so the stage functions stay short."""
 
-    def __init__(self, cfg: TrainConfig, out: Path, resume: Path | None) -> None:
-        self.cfg, self.out = cfg, out
+    def __init__(
+        self,
+        cfg: TrainConfig,
+        out: Path,
+        resume: Path | None,
+        session: dict[str, Any],
+        stop: StopFlag,
+    ) -> None:
+        self.cfg, self.out, self.stop = cfg, out, stop
         self.device = _device(cfg)
+        enforce_determinism(self.device)
+        session["determinism"] = provenance.determinism_flags()
         start = time.perf_counter()
         self.model = _build_model(cfg, self.device)
         self.adam = torch.optim.Adam(
@@ -357,10 +459,14 @@ class _Run:
         if resume is None:
             self.state = _fresh_state(cfg, self.device)
         else:
-            payload = load_checkpoint(resume, self.device)
+            # Always to CPU (review N1): loading onto the GPU would put Adam's step counters
+            # there and add host syncs to every update. _restore moves what belongs on device.
+            payload = load_checkpoint(resume, "cpu")
             self.state, self.lbfgs, self.elapsed_before = _restore(
                 cfg, payload, self.model, self.adam, self.device
             )
+            _warn_if_gpu_changed(self.state.sessions, session)
+        self.state.sessions.append(session)
         self.val = _validation_points(cfg, self.device)
         self.started = time.perf_counter()
         self.state.timings["setup_s"] += self.started - start
@@ -370,7 +476,7 @@ class _Run:
     def elapsed(self) -> float:
         return self.elapsed_before + time.perf_counter() - self.started
 
-    def save(self, name: str, *, latest: bool = True) -> Path:
+    def save(self, name: str, *, latest: bool = True, named: bool = True) -> Path:
         """Write ``ckpt_<name>.pt`` and (unless forensic) ``ckpt_latest.pt``, both atomically.
 
         ``ckpt_latest.pt`` goes through the same temp-file + fsync + ``os.replace`` path as the
@@ -381,11 +487,24 @@ class _Run:
         payload = checkpoint_payload(
             self.cfg, self.state, self.model, self.adam, self.lbfgs, self.elapsed()
         )
-        save_checkpoint(path, payload)
+        if named:
+            save_checkpoint(path, payload)
         if latest:
             save_checkpoint(self.out / "ckpt_latest.pt", payload)
         self.state.timings["checkpoint_s"] += time.perf_counter() - start
-        return path
+        return path if named else self.out / "ckpt_latest.pt"
+
+    def safe_point(self, where: str, *, saved: bool) -> None:
+        """Honour a pending SIGUSR1: make sure ``ckpt_latest.pt`` is current, then stop.
+
+        ``saved`` says the caller has just written a regular checkpoint of this exact state.
+        Otherwise only ``ckpt_latest.pt`` is written (no extra named file to clutter the run).
+        """
+        if not self.stop.requested:
+            return
+        if not saved:
+            self.save("signal", named=False)
+        raise TrainingInterrupted(self.out / "ckpt_latest.pt", where)
 
     def validate(self) -> float:
         start = time.perf_counter()
@@ -499,6 +618,7 @@ class _Run:
     def rar_event(self) -> None:
         s, cfg = self.state, self.cfg
         start = time.perf_counter()
+        provenance.reset_gpu_peak(self.device)
         s.interior, s.interior_offset, event = refine(
             self.model,
             s.interior,
@@ -510,6 +630,7 @@ class _Run:
             chunk_size=cfg.chunk_size,
             step=s.adam_step,
         )
+        event["gpu_peak_mb"] = provenance.gpu_peak_mb(self.device)
         s.rar_events.append(event)
         s.last_rar_step = s.adam_step
         s.counters["rar_events"] += 1
@@ -533,13 +654,18 @@ class _Run:
             if due:
                 self.rar_event()
                 self.save(f"rar_after_{s.adam_step:06d}")
+            self.safe_point(f"adam step {s.adam_step}", saved=due)
             if s.adam_step >= cfg.adam.steps:
                 break
             self.adam_update()
+            saved = True
             if s.adam_step % cfg.rar.every == 0:
                 self.save(f"rar_before_{s.adam_step:06d}")
             elif s.adam_step % cfg.checkpoint.adam_every == 0:
                 self.save(f"adam_{s.adam_step:06d}")
+            else:
+                saved = False
+            self.safe_point(f"adam step {s.adam_step}", saved=saved)
         self.save("adam_end")
 
     # ------------------------------------------------------------------ L-BFGS
@@ -597,6 +723,7 @@ class _Run:
 
         while s.stage == "lbfgs" and s.counters["lbfgs_iterations"] < total:
             start = time.perf_counter()
+            provenance.reset_gpu_peak(self.device)
             done = s.counters["lbfgs_iterations"]
             want = min(cfg.lbfgs.segment, total - done)
             opt.param_groups[0]["max_iter"] = want
@@ -635,6 +762,7 @@ class _Run:
                     if previous is None
                     else previous - head_loss,
                     "val_residual": self.validate(),
+                    "gpu_peak_mb": provenance.gpu_peak_mb(self.device),
                     "elapsed_s": self.elapsed(),
                 }
             )
@@ -656,6 +784,7 @@ class _Run:
                 break
             if now < total:
                 self.save(f"lbfgs_{now:06d}")
+                self.safe_point(f"lbfgs iteration {now}", saved=True)
         s.stage = "done"
 
     # ------------------------------------------------------------------ driver
@@ -737,14 +866,28 @@ def _json(obj: Any) -> str:
     return json.dumps(obj, indent=2, allow_nan=False, sort_keys=True)
 
 
-def run_training(cfg: TrainConfig, out: Path, *, resume: Path | None = None) -> TrainResult:
+def run_training(
+    cfg: TrainConfig,
+    out: Path,
+    *,
+    resume: Path | None = None,
+    config_path: Path | None = None,
+    allow_dirty: bool = False,
+) -> TrainResult:
     """Run (or finish) one training run, writing checkpoints and ``summary.json`` under ``out``.
 
     ``resume`` is a checkpoint written by an earlier run of the SAME config. The run continues
     from exactly that point and its final state equals the uninterrupted run's (tested).
     Refuses to start a fresh run in a directory that already holds checkpoints: silently
     overwriting a previous run's ``ckpt_latest.pt`` would destroy the thing resume depends on.
+
+    ``config_path`` names the YAML the config came from: a ``baseline_*`` file is a production
+    run and then refuses a dirty tree unless ``allow_dirty`` (provenance.enforce_clean).
+    Raises ``TrainingInterrupted`` after a SIGUSR1 stop (exit 75) and ``TrainingOutOfMemory``
+    after a device out-of-memory (exit 3, no checkpoint written).
     """
+    git = provenance.git_state()
+    provenance.enforce_clean(config_path, git, allow_dirty)
     out.mkdir(parents=True, exist_ok=True)
     with (out / ".run.lock").open("w") as lock:
         try:
@@ -762,26 +905,82 @@ def run_training(cfg: TrainConfig, out: Path, *, resume: Path | None = None) -> 
                     "it: use a directory on a filesystem that supports flock (BOUCHET_HPC.md)."
                 ) from exc
             raise
-        return _run_locked(cfg, out, resume)
+        stop = StopFlag()
+        session = provenance.session_record(
+            config_sha256=config_fingerprint(cfg),
+            config_path=config_path,
+            device=torch.device(cfg.device),
+            allow_dirty=allow_dirty,
+        )
+        pid_file = out / PID_FILE
+        pid_file.write_text(str(os.getpid()), encoding="utf-8")
+        previous = None
+        if threading.current_thread() is threading.main_thread():
+            previous = signal.signal(signal.SIGUSR1, stop)
+        try:
+            return _run_locked(cfg, out, resume, session, stop)
+        finally:
+            if previous is not None:
+                signal.signal(signal.SIGUSR1, previous)
+            pid_file.unlink(missing_ok=True)
 
 
-def _run_locked(cfg: TrainConfig, out: Path, resume: Path | None) -> TrainResult:
+PID_FILE = ".train.pid"  # the Slurm script forwards SIGUSR1 to the PID in this file
+
+
+def _write_oom_record(out: Path, cfg: TrainConfig, run: _Run | None, exc: BaseException) -> Path:
+    """Forensic record of a device out-of-memory (review I8). Writes NO checkpoint.
+
+    The training state at the moment of failure is mid-closure and not resumable; the last
+    regular checkpoint is the restart point. This file says what to change (chunk size) and why.
+    """
+    on_cuda = cfg.device == "cuda" and torch.cuda.is_available()
+    s = run.state if run is not None else None
+    record = {
+        "error": str(exc),
+        "chunk_size": cfg.chunk_size,
+        "device": cfg.device,
+        "stage": None if s is None else s.stage,
+        "adam_step": None if s is None else s.adam_step,
+        "lbfgs_iterations": None if s is None else s.counters["lbfgs_iterations"],
+        "max_memory_allocated_mb": provenance.gpu_peak_mb(torch.device(cfg.device)),
+        "memory_summary": torch.cuda.memory_summary() if on_cuda else "not on CUDA",
+        "advice": "Restart from the last regular checkpoint with a smaller chunk_size "
+        "(the gradient does not depend on it) or a GPU with more memory.",
+    }
+    path = out / "oom.json"
+    path.write_text(_json(record), encoding="utf-8")
+    return path
+
+
+def _run_locked(
+    cfg: TrainConfig,
+    out: Path,
+    resume: Path | None,
+    session: dict[str, Any],
+    stop: StopFlag,
+) -> TrainResult:
     if resume is None and any(out.glob("ckpt_*.pt")):
         raise ValueError(
             f"{out} already holds checkpoints. Use --resume-latest to continue that run, or "
             "choose an empty --out directory."
         )
-    run = _Run(cfg, out, resume)
-    s = run.state
-    log.info(
-        "run: warp=%s device=%s chunk=%d interior=%d atm=%d boundary=%d adam=%d rar=%d/%d "
-        "lbfgs=%d (resume=%s, stage=%s, step=%d)",
-        cfg.data.warp, cfg.device, cfg.chunk_size, len(s.interior), len(s.atm), len(s.boundary),
-        cfg.adam.steps, cfg.rar.replace, cfg.rar.candidates, cfg.lbfgs.iterations,
-        resume, s.stage, s.adam_step,
-    )  # fmt: skip
-    if s.stage == "adam":
-        run.run_adam()
-    if s.stage in ("adam", "lbfgs"):
-        run.run_lbfgs()
-    return run.finish()
+    run: _Run | None = None
+    try:
+        run = _Run(cfg, out, resume, session, stop)
+        s = run.state
+        log.info(
+            "run: warp=%s device=%s chunk=%d interior=%d atm=%d boundary=%d adam=%d rar=%d/%d "
+            "lbfgs=%d (resume=%s, stage=%s, step=%d)",
+            cfg.data.warp, cfg.device, cfg.chunk_size, len(s.interior), len(s.atm),
+            len(s.boundary), cfg.adam.steps, cfg.rar.replace, cfg.rar.candidates,
+            cfg.lbfgs.iterations, resume, s.stage, s.adam_step,
+        )  # fmt: skip
+        if s.stage == "adam":
+            run.run_adam()
+        if s.stage in ("adam", "lbfgs"):
+            run.run_lbfgs()
+        return run.finish()
+    except torch.OutOfMemoryError as exc:
+        record = _write_oom_record(out, cfg, run, exc)
+        raise TrainingOutOfMemory(record, str(exc).splitlines()[0]) from exc

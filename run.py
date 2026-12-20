@@ -32,6 +32,13 @@ from deep_svm.pipeline import (
     run_train,
     run_validation,
 )
+from deep_svm.train.checkpoint import REL_TOL
+from deep_svm.train.loop import (
+    EXIT_INTERRUPTED,
+    EXIT_OOM,
+    TrainingInterrupted,
+    TrainingOutOfMemory,
+)
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
@@ -128,10 +135,36 @@ def train(
         False,
         help="Continue from OUT/ckpt_latest.pt if it exists, else start fresh (Slurm requeue).",
     ),
+    allow_dirty: bool = typer.Option(
+        False, help="Let a baseline_* config run from a dirty tree (recorded in provenance)."
+    ),
 ) -> None:
-    """Train with Adam, RAR and frozen-pool L-BFGS; write restartable checkpoints."""
+    """Train with Adam, RAR and frozen-pool L-BFGS; write restartable checkpoints.
+
+    Exit codes: 0 finished, 2 refused or failed (message on stderr), 3 device out of memory
+    (OUT/oom.json, no checkpoint written), 75 stopped on SIGUSR1 at a safe point (requeue).
+    """
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    _report(lambda: run_train(train_config(config), out, resume, resume_latest))
+    try:
+        result = run_train(
+            train_config(config),
+            out,
+            resume,
+            resume_latest,
+            config_path=config,
+            allow_dirty=allow_dirty,
+        )
+    except TrainingInterrupted as exc:
+        typer.echo(json.dumps({"status": "interrupted", "checkpoint": str(exc.checkpoint)}))
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(EXIT_INTERRUPTED) from exc
+    except TrainingOutOfMemory as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(EXIT_OOM) from exc
+    except (OSError, ValueError, PolarsError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(result, allow_nan=False))
 
 
 @app.command(name="eval")
@@ -154,9 +187,16 @@ def jump_check(checkpoint: Path = typer.Option(..., help="Checkpoint written by 
 
 
 @app.command()
-def checkpoint_diff(left: Path, right: Path) -> None:
-    """Compare two checkpoints leaf by leaf (max abs difference per section, bit-identical?)."""
-    _report(lambda: run_checkpoint_diff(left, right))
+def checkpoint_diff(
+    left: Path,
+    right: Path,
+    mode: str = typer.Option(
+        "exact", help="exact (bit-identical), resume (same device) or cross-device (CUDA vs CPU)."
+    ),
+    rel_tol: float = typer.Option(REL_TOL, help="Relative tolerance on model/Adam/history leaves."),
+) -> None:
+    """Compare two checkpoints leaf by leaf, judged under MODE (docs/BOUCHET_HPC.md section 3)."""
+    _report(lambda: run_checkpoint_diff(left, right, mode, rel_tol))
 
 
 if __name__ == "__main__":
