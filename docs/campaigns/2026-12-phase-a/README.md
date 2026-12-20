@@ -18,6 +18,8 @@ task file only. Append unresolved decisions to [questions](QUESTIONS.md).
 | [A04](tasks/A04.md) | **Gate A smoke run & Bouchet HPC** · restartable Adam + RAR + L-BFGS smoke run, checkpoint equivalence, runtime forecast & Slurm template | A02 YES, A03 YES |
 | [A05](tasks/A05.md) | *(Optional, non-blocking)* **Historical & stress follow-ups** · Fig. 3 curve digitization (Q-01) & stretched-grid PDE stress check (Q-02) | A01 YES (does not block Gate A) |
 
+**Status (2026-12-20): Gate A cleared.** `A01`–`A04` merged into `epic/phase-a`.
+
 Require merged results with `PROCEED: YES` for `A01`–`A04` to clear **Gate A**
 (research plan §3) and unlock Phase B (paired **R** vs **B (v1.1)** training on
 Yale Bouchet HPC).
