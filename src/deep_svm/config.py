@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from deep_svm.reference import FourierSettings, Point
 from deep_svm.schema import public_path
@@ -152,3 +153,113 @@ def label_config(target: str = "local", root: Path = ROOT) -> LabelRun:
         settings.labels,
         validation_config(target, root),
     )
+
+
+# --------------------------------------------------------------------------- training (A04)
+
+
+class ModelSettings(SettingsModel):
+    width: int = Field(ge=1)
+    p: int = Field(ge=1)
+    depth: int = Field(ge=1)
+
+
+class DataSettings(SettingsModel):
+    """Point-set sizes and seeds. The ONLY field R and B baselines may differ in is ``warp``."""
+
+    warp: Literal["R", "B"]
+    interior: int = Field(ge=1)
+    atm: int = Field(ge=1)
+    boundary: int = Field(ge=2)
+    validation: int = Field(ge=1)
+    # One seed per independent Sobol stream (plan A4: separate sets, separate seeds).
+    seed_interior: int
+    seed_atm: int
+    seed_boundary: int
+    seed_validation: int
+    seed_extra_boundary: int
+
+    @model_validator(mode="after")
+    def distinct_seeds(self) -> DataSettings:
+        seeds = [
+            self.seed_interior,
+            self.seed_atm,
+            self.seed_boundary,
+            self.seed_validation,
+            self.seed_extra_boundary,
+        ]
+        if len(set(seeds)) != len(seeds):
+            raise ValueError("every point set needs its own Sobol seed (plan A4)")
+        return self
+
+
+class AdamSettings(SettingsModel):
+    steps: int = Field(ge=1)
+    lr0: float = Field(gt=0)
+    halving_steps: int = Field(ge=1)
+    # Plan A6: continuous 1e-4 * 2^(-step/2000) is the primary schedule; staircase is the
+    # sensitivity comparison (halve once every ``halving_steps`` updates).
+    schedule: Literal["continuous", "staircase"] = "continuous"
+    betas: tuple[float, float] = (0.9, 0.999)
+    eps: float = Field(default=1e-8, gt=0)
+
+
+class RarSettings(SettingsModel):
+    every: int = Field(ge=1)
+    candidates: int = Field(ge=1)
+    replace: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def replace_fits(self) -> RarSettings:
+        if self.replace > self.candidates:
+            raise ValueError("rar.replace cannot exceed rar.candidates: nothing to replace with")
+        return self
+
+
+class LbfgsSettings(SettingsModel):
+    iterations: int = Field(ge=0)
+    history: int = Field(ge=1)
+    # New boundary rows appended to the frozen set before L-BFGS (plan A6: "add 2,048").
+    extra_boundary: int = Field(ge=0)
+    # Iterations per ``optimizer.step`` call; a checkpoint is written after each segment.
+    segment: int = Field(ge=1)
+    tolerance_grad: float = Field(default=1e-7, gt=0)
+    tolerance_change: float = Field(default=1e-9, gt=0)
+
+
+class CheckpointSettings(SettingsModel):
+    adam_every: int = Field(ge=1)
+
+
+class TrainConfig(SettingsModel):
+    """Everything a training run needs, validated once at the boundary (REPO_BUILD_GUIDE §5.2).
+
+    Float64 only: the derivative gates (A03) are float64 and no float32 evidence exists, so a
+    ``dtype`` knob would be an untested promise. ``device`` is explicit, never auto-detected,
+    so a run that was asked for CUDA fails loudly instead of silently training on a CPU.
+    """
+
+    seed: int
+    device: Literal["cpu", "cuda"] = "cpu"
+    chunk_size: int = Field(ge=1)
+    model: ModelSettings
+    data: DataSettings
+    adam: AdamSettings
+    rar: RarSettings
+    lbfgs: LbfgsSettings
+    checkpoint: CheckpointSettings
+    # Held-out interior residual is evaluated every ``validation_every`` Adam steps.
+    validation_every: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def consistent(self) -> TrainConfig:
+        if self.rar.replace > self.data.interior:
+            raise ValueError("rar.replace cannot exceed the interior pool size")
+        return self
+
+
+def train_config(path: Path, root: Path = ROOT) -> TrainConfig:
+    """Load and validate a training YAML. Relative paths resolve against the repo root."""
+    resolved = public_path(path if path.is_absolute() else root / path)
+    payload = yaml.safe_load(resolved.read_text(encoding="utf-8"))
+    return TrainConfig.model_validate(payload)

@@ -1,0 +1,37 @@
+# Gate A smoke run (plan A6): 2,000 interior, 128 ATM, 64 boundary; 50 Adam updates, one RAR
+# refinement (500 candidates, replace 200: the plan's 50,000 -> 20,000 scaled by 1/100), then 5
+# L-BFGS iterations. float64 on CPU. This proves plumbing and restartability, not accuracy.
+seed: 20261219          # model initialisation and the RAR replacement-slot generator
+device: cpu
+chunk_size: 512         # gradient-accumulation chunk; the gradient does not depend on it
+validation_every: 10    # held-out interior residual every N Adam updates
+model: {width: 128, p: 128, depth: 4}
+data:
+  warp: R
+  interior: 2000
+  atm: 128
+  boundary: 64
+  validation: 256
+  seed_interior: 101
+  seed_atm: 102
+  seed_boundary: 103
+  seed_validation: 104
+  seed_extra_boundary: 105
+adam:
+  steps: 50
+  lr0: 1.0e-4
+  halving_steps: 2000
+  schedule: continuous
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+rar:
+  every: 50             # one event, after update 50, mirroring the plan's event at the last update
+  candidates: 500
+  replace: 200
+lbfgs:
+  iterations: 5
+  history: 20
+  extra_boundary: 0     # smoke keeps exactly 64 boundary rows; baselines add 2,048 (plan A6)
+  segment: 2            # checkpoints after iterations 2 and 4, then the final one
+checkpoint:
+  adam_every: 25

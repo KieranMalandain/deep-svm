@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 from deep_svm import labeling
-from deep_svm.config import LabelRun, ReferenceConfig, ScoreConfig, Target
+from deep_svm.config import LabelRun, ReferenceConfig, ScoreConfig, Target, TrainConfig
 from deep_svm.frozen import load_validation
+from deep_svm.plotting import smoke_figure
 from deep_svm.reference import engine_manifest, quantlib_price, reference_record
 from deep_svm.schema import conform_queries, conform_results, digest, read_rows
 from deep_svm.scorecard import scorecard
+from deep_svm.train.checkpoint import diff_checkpoints, load_checkpoint
+from deep_svm.train.evaluate import (
+    jump_table,
+    model_from_checkpoint,
+    reference_curve,
+    score_validation,
+)
+from deep_svm.train.loop import run_training
 
 
 def run_reference(cfg: ReferenceConfig) -> dict[str, Any]:
@@ -77,3 +87,59 @@ def run_label_manifest(cfg: LabelRun, summary: Path) -> dict[str, Any]:
 def run_label_verify(cfg: LabelRun, chunk: str | None) -> dict[str, Any]:
     grid, _, index = chunk.partition(":") if chunk else ("", "", "")
     return labeling.verify_labels(cfg, (grid, int(index)) if chunk else None)
+
+
+# ----------------------------------------------------------------------------- training (A04)
+
+
+def run_train(
+    cfg: TrainConfig, out: Path, resume: Path | None, resume_latest: bool
+) -> dict[str, Any]:
+    if resume is not None and resume_latest:
+        raise ValueError("choose one of --resume and --resume-latest")
+    if resume_latest:
+        latest = out / "ckpt_latest.pt"
+        resume = latest if latest.exists() else None  # first launch of a requeued job: start fresh
+    result = run_training(cfg, out, resume=resume)
+    return {
+        "out": str(result.out),
+        "final_checkpoint": str(result.final_checkpoint),
+        **result.summary,
+    }
+
+
+def run_eval(
+    cfg: LabelRun,
+    checkpoint: Path,
+    grid: str,
+    out: Path,
+    chunk: int,
+    vectors: int | None,
+    figure: bool,
+) -> dict[str, Any]:
+    model, payload = model_from_checkpoint(checkpoint)
+    summary, predictions = score_validation(model, cfg, grid, chunk_size=chunk, vectors=vectors)
+    summary["checkpoint"] = str(checkpoint)
+    summary["stage"] = payload["stage"]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"scorecard_{grid}.json").write_text(
+        json.dumps(summary, indent=2, allow_nan=False, sort_keys=True), encoding="utf-8"
+    )
+    if figure:
+        history = {
+            "adam": payload["history"],
+            "lbfgs_closures": payload["lbfgs_log"],
+            "rar_events": payload["rar_events"],
+        }
+        smoke_figure(history, reference_curve(predictions, cfg, grid), out / f"smoke_{grid}.png")
+        summary["figure"] = str(out / f"smoke_{grid}.png")
+    return summary
+
+
+def run_jump_check(checkpoint: Path) -> dict[str, Any]:
+    model, payload = model_from_checkpoint(checkpoint)
+    return {"checkpoint": str(checkpoint), "stage": payload["stage"], **jump_table(model)}
+
+
+def run_checkpoint_diff(left: Path, right: Path) -> dict[str, Any]:
+    return diff_checkpoints(load_checkpoint(left), load_checkpoint(right))
