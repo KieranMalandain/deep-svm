@@ -8,9 +8,25 @@
 
 ## 1. Stress PDE: label error or PDE error?
 
-**Answer: PDE error. At all 99 points the stretched-grid PDE converges at second order to the Fourier label.** No point was
-flagged as a label suspect. The A02 audit failures came from the audit's uniform grid (dx 0.0125, dν 0.005, 64 steps), which has
-about two nodes per kink width at τ = 0.03.
+**Answer: PDE error. At all 99 points the stretched-grid PDE converges at second order to the Fourier label.** The A02 audit
+failures came from the audit's uniform grid (dx 0.0125, dν 0.005, 64 steps), which has about two nodes per kink width at τ = 0.03.
+
+**Headline: the label error where measured.** Per point, the Richardson-extrapolated PDE gap to the label is the best estimate of the label error
+and gap + the change between the last two extrapolations is the conservative bound (`label_error_bound` in the evidence).
+
+| Scope | Output | Max extrapolated gap | Max conservative bound | Median detection threshold \|d_last\| | Max detection threshold |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 46 near-money audit points | u | 5.7e−9 | 1.2e−7 | 4.1e−6 | 1.9e−5 |
+| | Delta | 8.1e−7 | 7.4e−6 | 7.5e−5 | 1.4e−4 |
+| | KΓ | 2.4e−4 | 2.5e−3 | 1.7e−4 | 5.4e−3 |
+| All 99 points | u | 4.3e−8 | 4.1e−7 | 1.5e−6 | 4.2e−5 |
+| | Delta | 2.8e−6 | 2.9e−5 | 4.2e−5 | 1.7e−4 |
+| | KΓ | 6.0e−4 | 5.3e−3 | 4.5e−4 | 1.5e−2 |
+
+**Limit of the verdict rule.** The `PDE_ERROR` / `LABEL_SUSPECT` rule cannot detect a label error smaller than about |d_last|, the last level's change (the "detection threshold" columns).
+A label error below that is hidden by the PDE's own discretisation error. What the data support is therefore "label error ≲ the numbers above where measured", not "no label error".
+The rule is: ratio of the last two level changes in [2.5, 6] and |extrapolated gap| ≤ max(|d_last|/3, 1 % of the P02 budget) gives `PDE_ERROR`; same ratio but a larger gap gives `LABEL_SUSPECT`; a ratio outside the range
+is `INCONCLUSIVE`. (A first version used 3·|d_last|/3 = |d_last|; re-judging the stored raw results with the tighter rule gives the same counts: 256 `PDE_ERROR`, 41 `INCONCLUSIVE`, 0 `LABEL_SUSPECT` over 297 point-outputs.)
 
 ### Method
 
@@ -20,8 +36,7 @@ non-uniform grids; cell-averaged payoff; second-order one-sided drift at ν = 0;
 (n_x, n_ν, steps) = (80, 40, 32)·2^k + (1, 1, 0), k = 0…4. Each axis is also refined alone, with the other two held at k = 3
 (641, 321, 256), and the domain is extended to (2.4, 1.2) leaving every inner node untouched. Stretch strength β = 0, 2, 4 is compared
 on the named cases. Each point's last-level change ratio and Richardson-extrapolated value against Fourier give a verdict:
-`PDE_ERROR` if the ratio lies in [2.5, 6] and the extrapolated gap is within max(3·uncertainty, 1 % of the P02 budget),
-`LABEL_SUSPECT` if the ratio is in range but the gap is larger, else `INCONCLUSIVE` (not yet asymptotic).
+The verdict rule is stated in the headline above.
 
 Cases (99): the ten P02 pilot and confirmation points (full ladder to k = 4), `validation-headline-v008-s01-x051` (full), all 46
 A02 audit points at |x| ≤ 0.2 in the short-maturity (τ ≤ 0.05) or Feller-failing strata, and all 42 other audit points with a non-accepted audit verdict.
@@ -60,10 +75,11 @@ grid leaves KΓ off by 1.2e−2 (confirm-short) and 3.7e−2 (confirm-feller), �
 | Near-money short τ and Feller-failing audit points | 46 | 6.2e−6 | 4.8e−5 | 1.8e−3 | 46 / 46 / 46 | 46 / 46 / 46 | 0 |
 | Of which short τ ≤ 0.05 (20) | 20 | 5.7e−6 | 3.5e−5 | 1.8e−3 | all | all | 0 |
 | Of which Feller-failing (26) | 26 | 6.2e−6 | 4.8e−5 | 1.2e−3 | all | all | 0 |
+| **Parameter-based: τ ≤ 0.05 and |x| ≤ 0.2** (20 near-money short-stratum points, 14 other-stratum audit points, v008) | 35 | 5.7e−6 | 5.5e−5 | 4.5e−3 | all | all | 0 |
 | Other audit points with a non-accepted audit verdict | 42 | 1.4e−5 | 5.5e−5 | 4.5e−3 | 42 / 42 / 42 | 42 / 42 / 42 | 0 |
 | P02 pilot and confirmation | 10 | 2.2e−6 | 1.4e−5 | 2.0e−3 | 10 / 10 / 10 | 10 / 10 / 10 | 0 |
 
-(Budgets are P02's 1e−4, 1e−3 and 2.5e−2. The two "of which" rows split the 46; no point is both short and Feller-failing.)
+(Budgets are P02's 1e−4, 1e−3 and 2.5e−2. The two "of which" rows split the 46; no point is both short and Feller-failing. The parameter-based row is Q-A01's gate definition (τ), cutting across strata: 14 of its points come from the "other audit non-acceptances" set and overlap that row. Its worst case for Delta and KΓ is dense_strike v135-s09-x030, τ = 0.0069. Its smallest τ is 0.0023. The audit's other short-τ, near-money points that were accepted were not run; the audit drew 20 short-stratum near-money points, and 5 accepted ones from other strata also lie in this parameter region and were not run.)
 
 A02's audit verdicts among the 46 near-money points: 6 u, 13 Delta and 15 KΓ outputs were `unresolved` (short: 1 / 3 / 4, Feller-failing: 5 / 10 / 11). **All of them fall within the P02
 budgets on the stretched grid.** Their median uniform-grid KΓ disagreement was 1.8e−2 and the median stretched-grid gap is 1.7e−4. Over the 42 other audit
@@ -80,73 +96,79 @@ Delta error falls 1.0e−3, 2.5e−4, 6.4e−5, 1.6e−5, 4.0e−6, 1.0e−6, 2.
 the digits shown. KΓ falls the same way (6.1e−3 … 7e−7, with a roundoff floor appearing at h/S ≈ 3e−5). **P02's bump-budget failures at short maturity are finite-difference truncation, not label error:** the analytic label
 is the limit of both engines' bump sequences. The same holds at confirm-feller and v008.
 
+A reviewer-measured note: a quintic instead of cubic spline for the Delta/KΓ read-out cuts the k = 4 KΓ gap at confirm-short by about 40 % (7.4e−4 to 4.5e−4), so part of the KΓ "PDE error" is interpolation of the surface rather than the grid.
+
 ## 2. What this implies
 
-- **Q-A01 (keep the regime gates).** The evidence does not show a label problem in either regime, so the near-money failures A02 counted (15–20 % short, 38–42 % Feller-failing)
-  are a statement about the audit's uniform PDE, not about the Fourier/QuantLib labels. That bears on the gates, which are Kieran's call: the gates are
-  a PDE-confirmation policy, and on 99 points a finer PDE confirms every label. The audit's stratified sample is small and was not extended to 1.2 ≤ |x| ≤ 2 or to
-  the 20,705 short-maturity keys. Lifting the gates would be a relabel from `cheap_checks_pass_*` without repricing, as Q-A01 already allows.
-- **Q-A02 (revisit floors before Phase D).** On the stretched grid the worst P02-style discrepancy over all 99 points is 1.4e−5 (u), 5.5e−5 (Delta) and 5.9e−3 (KΓ, pilot-short),
-  against the Q-02 constants 2.62e−5, 4.18e−4 and 1.71e−2. The Q-02 floors therefore describe the uniform P02 PDE, not label error; a Fourier label that
-  agrees with a converged PDE to 1e−5 / 5e−5 / 6e−3 at the hardest sampled points supports tighter floors. Floors computed this way depend on the stretched solver being the reference,
-  so a change should go through Kieran. Proposed, not applied.
+- **Q-A01 (keep the regime gates).** No label problem was found in either regime, so the near-money failures A02 counted (15–20 % short, 38–42 % Feller-failing) are a statement about the audit's uniform PDE, not about the Fourier/QuantLib labels. Where measured, the label error is ≲ 1e−6 (Delta) and ≲ 6e−4 (KΓ)
+  (extrapolated gaps; conservative bounds 3e−5 and 5e−3). The gates are a PDE-confirmation policy, and whether to lift them is Kieran's call.
+- **Q-A02 (floors before Phase D).** The Q-02 floors (u 2.62e−5, Delta 4.18e−4, KΓ 1.71e−2) measure the resolution of the P02 uniform PDE, not label error. Two different metrics must not be mixed here: the worst finest-level gap to the label is 1.4e−5 (u), 5.5e−5 (Delta), 4.5e−3 (KΓ), whereas the worst P02-style discrepancy (which adds the refinement changes) is 5.9e−3 for KΓ at pilot-short.
+  This is **not** a case for tighter floors yet. Any new floor is a PDE-confirmation policy; it would need stratifying by √(ντ) (the kink width) and a further run. Coverage caveats:
+  - 88 of the 99 points stop at k = 3. A reviewer's out-of-sample probes (reviewer-measured, not in this evidence) found k = 3 KΓ errors of 5e−2 (Feller-failing, ν = 0.005, τ = 0.25, x = 0) to 0.46 (τ = 0.001, ν = 0.02, x = 0.005) where the kink is tight. Both still converge to the label under Richardson, to within 7e−4 and 1.35e−2.
+  - There is no evidence for 1.2 ≤ |x| ≤ 2, for high ν, or for √(ντ) < 0.0133 and τ < 0.0023. Those regions contain about 1k near-money short validation keys: 840 with √(ντ) below 0.0133 and 1,080 with τ below 0.0023 (reviewer-measured).
+  - The "would-be accepted" status uses P02's rule with the stretched grid as the PDE. It ignores the audit's cheap checks and the bulk-observed term (`src/deep_svm/audit.py` lines 162–170). One audited non-acceptance, v146-s13-x060, was a cheap-check failure, not a PDE one. It is an illustration, not a relabel proposal.
 
 ## 3. Figure 3 digitization (Q-01)
 
 **Method.** The report's `price_resid_greeks_grid.pdf` is a vector Matplotlib figure. The nine dashed "semi-analytic" curves were read from the page content stream
-(never the network curves), not from pixels. Matplotlib simplified each 401-point curve to 32–50 vertices; that bounds the digitization error at 1/9 pt:
+(never the network curves). Matplotlib simplified each 401-point curve to 32–50 vertices; that bounds the digitization error at 1/9 pt:
 0.003 in x, 0.005 in price, 0.0016 in Delta, 0.008 in Gamma. Each panel was calibrated on its own ticks, because Matplotlib autoscaled every panel:
 
-| Calibration check | Result |
+| Calibration | Result |
 | --- | --- |
-| x ticks −2…2 | exact, 40.909 pt per unit, x = 0 at axes centre, curve ends at ±2.0000 |
-| First y tick of price and Delta is 0 | the tick sits 0.05/1.1 of the height above the bottom, to 1e−3 pt; implied axes span / 1.1 equals the plotted price maximum in all three columns |
-| Delta anchors | Delta(−2) = 4e−12 and Delta(+2) = 1 − 1.5e−8 (col 1), 1 − 7e−7 (col 2), 1 − 2e−15 (col 3) |
-| Price anchors | price(−2) ≈ 1e−11 in every column |
-| Gamma | step 2 assumed; zero from the wings, which land on a tick to < 5e−4 pt, both ends agree to 1e−11 |
+| x | ticks −2…2, exact, 40.909 pt per unit, x = 0 at the axes centre, curve ends at ±2.0000 |
+| Price, Delta | first tick is 0 (data minimum 0), steps 1 and 0.5. Delta(−2) = 4e−12 and Delta(+2) = 1 − 1.5e−8 / 7e−7 / 2e−15 are physical anchors that test the Delta scale; price(−2) ≈ 1e−11 |
+| Gamma | **step fitted per column from {1, 2, 2.5}**; zero fixed by the Gamma → 0 wings. Column 1 prints labels (step 2). Columns 2 and 3 do not |
 
-Only column 1 carries printed tick labels. For columns 2 and 3 the step rules above are INFERRED, supported by the anchors but not printed.
+(The first version of this file assumed Gamma step 2 for all columns and concluded that column 3 fits no Heston state. That was wrong: column 3's step is 1. Earlier "checks" that the axes span equals 1.1× the plotted maximum and that Gamma's zero lands on a tick hold for any tick value and are not evidence for a step; they are dropped.)
 
-**Reading price(+2).** Deep in the money price = K(e^2 − e^{−rτ}). The three curves end at 6.4180, 6.4176 and 6.3934. With K = 1 and the printed r, that gives
-τ = 0.49, 0.48 and 0.43 independently of ν, not the fallback's 0.25 (which would end at 6.4039 and 6.3916).
+**Gamma step scan** (best single-column fit for each candidate step; mean-squared residual in units of the digitization sigma, about 1 means at the noise):
 
-**Fits** (price = K·u, Gamma = KΓ / K, Fourier at cutoff 2048 / 32,768 nodes, ν ∈ [0.01, 0.4], τ ∈ [0.02, 1], K ∈ [0.25, 40]; grid then least squares; the
-mean-squared residual is in units of the per-curve digitization sigma, so about 1 is "at the noise"). All INFERRED.
+| Column | Step 1 | Step 2 | Step 2.5 | Chosen |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 181 | **0.034** | 12.2 | 2 |
+| 2 | 196 | **0.015** | 13.4 | 2 |
+| 3 | **0.042** | 146 | 228 | 1 |
 
-| Fit | ν | τ | K | Mean-sq residual | RMS price / Delta / Gamma |
+The wrong step leaves a residual of order 10–200, the right one about 0.02–0.04, so the choice is unambiguous. It also reproduces a reviewer's free-scale test (Gamma scale 0.995, 0.999 and 0.5001).
+
+**Fits** (price = K·u, Gamma = KΓ / K; Fourier at cutoff 2048 / 32,768 nodes; ν ∈ [0.01, 0.4], τ ∈ [0.02, 1], K ∈ [0.25, 40]; grid then least squares). All INFERRED.
+
+| Fit | ν | τ | K | ντ | Mean-sq residual (all / price + Delta / Delta only) |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Column 1 alone | 0.0422 | 0.4845 | 0.9996 | 0.034 | 0.0028 / 0.0010 / 0.0050 |
-| Column 2 alone | 0.0408 | 0.4869 | 1.0002 | 0.015 | 0.0018 / 0.0007 / 0.0031 |
-| **Columns 1 and 2 shared** | **0.0424** | **0.4822** | **0.9998** | **0.027** | 0.0027, 0.0024 / 0.0010, 0.0006 / 0.0053, 0.0035 |
-| Column 3 alone | 0.0100 (on the bound) | 0.480 | 0.839 | 146 | 0.32 / 0.017 / 0.49 |
-| Column 3, ν allowed down to 0.001 | 0.001 | 0.52 | 0.839 | 146 | no better |
-| Shared, all three columns | 0.0478 | 0.4326 | 0.960 | 63 | price rms 0.08 |
-| **A7 fallback (K = 1, ν = 0.04, τ = 0.25)** | 0.04 | 0.25 | 1 | 96 / 171 / 184 (cols 1–3), 150 shared | far outside tolerance |
-| Fallback with K free | 0.04 | 0.25 | 1.05–1.08 | 89–163 | K cannot absorb the misfit |
+| Column 1 | 0.0422 | 0.4845 | 0.9996 | 0.0204 | 0.034 / 0.023 / 0.038 |
+| Column 2 | 0.0408 | 0.4869 | 1.0002 | 0.0199 | 0.015 / 0.010 / 0.016 |
+| Column 3 (Gamma step 1) | 0.0538 | 0.4481 | 1.0009 | 0.0241 | 0.042 / 0.022 / 0.041 |
+| Column 3, price + Delta only | 0.0640 | 0.4158 | 1.0006 | 0.0266 | 0.090 / 0.017 / 0.031 |
+| Columns 1 and 2 shared | 0.0424 | 0.4822 | 0.9998 | 0.0204 | 0.027 / 0.016 / 0.025 |
+| **All three shared** | **0.0421** | **0.4864** | **1.0005** | **0.0205** | **0.069** / 0.025 / 0.046 |
+| **A7 fallback (K = 1, ν = 0.04, τ = 0.25)** | 0.04 | 0.25 | 1 | 0.010 | 96 / 171 / 152 (cols 1–3), 140 shared; **Delta only 33 / 54 / 36** |
+| Fallback with K free | 0.04 | 0.25 | 1.05–1.11 | | 89–156, K cannot absorb it |
 
-**Reading.** Columns 1 and 2 are reproduced to digitization precision by one common state, **ν ≈ 0.042, τ ≈ 0.48, K = 1.000**; the Gamma scale puts K within 0.03 % of 1. The A7 fallback
-gets ν right but τ wrong by a factor of two, and does not fit. Only two or six grid cells lie within 1.5× of the best fit for columns 1 and 2, so the state is not degenerate. **Column 3 is not reproduced
-by any Heston state with its printed κ, θ, σ, ρ, r**: it reaches price(+2) with τ ≈ 0.48 but its Gamma peak (5.1) and Delta transition are inconsistent, so a three-column shared state does not exist. Possible causes
-(not tested): a printed parameter that differs from the one plotted, or a different payoff or normalization in that column. The fixed A7 fallback is still the correct diagnostic default for Gate B; this fit is a historical
-reconstruction, INFERRED, and no network was fitted to anything.
+**Reading.** All three columns are reproduced to digitization precision. Columns 1 and 2 give ν ≈ 0.041–0.042, τ ≈ 0.485, K = 1.000. Column 3 alone prefers a larger ν and a shorter τ (ν ≈ 0.054–0.064, τ ≈ 0.42–0.45), but ν and τ trade off:
+ντ is 0.024–0.027 against about 0.020 for columns 1 and 2. That ν–τ degeneracy is why column 3's own state is less sharp; a single shared state, ν ≈ 0.042, τ ≈ 0.486, K = 1, still fits all three columns at mean-sq 0.07
+(slightly worse than separate fits, mostly column 3's Gamma). INFERRED either way. The Gamma scale confirms K = 1 to within 0.1 % in every fit. The A7 fallback gets ν about right and τ wrong by a factor of two, and does not fit. This is excluded robustly by
+Delta alone, which is independent of every Gamma and price calibration choice (Delta-only mean-sq 33–54 at the fallback against 0.01–0.04 at the fits). The fixed A7 fallback is still the right default diagnostic for Gate B; this is a historical reconstruction, and no network was fitted to anything.
+
+**On price(+2).** Deep in the money price(+2) = K(e² − e^{−rτ}) gives τ only to ±0.089 for columns 1 and 2 (r = 0.06) and to ±0.52 for column 3 (r = 0.01), so it cannot discriminate τ in column 3 and is not used as evidence there.
 
 ## 4. What was ruled out
 
 | Hypothesis | Evidence against |
 | --- | --- |
-| Short-maturity and Feller-failing Delta/KΓ are label (Fourier or QuantLib) error | 0 of 99 points show a gap that survives refinement; second-order convergence to the label; bump ladders fall as h² to the analytic value in both engines |
+| Short-maturity and Feller-failing Delta/KΓ are label (Fourier or QuantLib) error where measured | extrapolated gaps ≤ 8.1e−7 (Delta) and 2.4e−4 (KΓ) near the money; second-order convergence; bump ladders fall as h² to the analytic value in both engines. Not a proof below the detection thresholds |
 | The ν mesh, the time step or the domain limits the audit | x-axis dominates; ν second; time changes ≤ 7e−6 (Delta) and domain ≤ 5e−7 |
 | Uniform clustering is enough at the same node count | at 641 × 321 × 256 the uniform grid leaves KΓ 1.2e−2 / 3.7e−2 off at the two P02 stress cases, β = 4 leaves 8.5e−4 / 9.1e−4 |
-| The fallback τ = 0.25 reproduces Figure 3 | price(+2) alone implies τ ≈ 0.48 for K = 1; residual 96–184 against 0.015–0.03 for the inferred fit |
-| Column 3 fits if ν may leave Table I's range | ν down to 0.001 leaves the residual at 146 |
+| The fallback τ = 0.25 reproduces Figure 3 | Delta-only residual 33–54 against 0.01–0.04 at the inferred states |
+| Column 3 fits no Heston state (retracted) | with its own Gamma step (1) it fits at 0.042 |
 
 ## 5. Caveats
 
 - `INCONCLUSIVE` means not yet asymptotic at k = 3 (41 output-points), not "wrong": every one of them is still inside the P02 budgets at the finest level.
 - The 88 non-named audit points were run to k = 3 (641 × 321 × 256) plus one doubling per axis, not to k = 4. Their extrapolated gap relies on the ratio of the last two levels.
-- "Would-be status" uses P02's rule with the stretched grid as the PDE. It is an illustration of what a relabel would show, not a proposal to change any status.
-- The sample is the A02 audit set (898 points) plus the ten P02 points. 1.2 ≤ |x| ≤ 2 and the high-ν edge have no PDE evidence, as before.
-- Figure 3 calibration for columns 2 and 3 uses the autoscale step rules, verified by anchors but not by printed labels; the digitization tolerance is the Matplotlib 1/9 pt simplification bound.
+- The sample is the A02 audit set (898 points) plus the ten P02 points. See §2 for the regions with no evidence.
+- Figure 3 calibration of columns 2 and 3 is INFERRED from the scan above, not from printed labels; the digitization tolerance is the Matplotlib 1/9 pt simplification bound.
+- B02 ran 3 h 40 min against a 3 h budget.
 
 ## Reproduction
 
@@ -154,5 +176,8 @@ reconstruction, INFERRED, and no network was fitted to anything.
 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
 uv run python scripts/probe_stress_pde.py run --out RAW.json --workers 2          # about 46 minutes on a loaded Mac
 uv run python scripts/probe_fig3_fit.py --pdf docs/original-paper/Final_Report/Figures/price_resid_greeks_grid.pdf --out FIG3.json
-uv run python scripts/probe_stress_pde.py summarize --raw RAW.json --fig3 FIG3.json --out SUMMARY.json
+uv run python scripts/probe_stress_pde.py summarize --raw RAW.json --fig3 FIG3.json \
+    --out docs/campaigns/2026-12-phase-b/results/B02_evidence.json
 ```
+
+`B02_evidence.json` is written entirely by `summarize` (no hand-added keys, 6 significant digits, polyline vertices dropped). It needs the raw PDE run, which is not committed (46 minutes); `summarize` re-derives the verdicts, label bounds and detection thresholds from the stored per-level gaps, so a raw file from the first version of the rule gives the same evidence.

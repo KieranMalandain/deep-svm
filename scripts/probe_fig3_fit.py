@@ -19,20 +19,21 @@ in Delta and 0.008 in Gamma. The axes are calibrated from tick marks, each panel
 because Matplotlib autoscaled every panel (the three columns have different tick spacing):
 
 * x: the ticks at -2..2 (every panel; exact, 40.909 pt per unit, x = 0 at the axes centre);
-* price and Delta: the first y tick is 0 in every panel, because the data minimum is 0 and
-  Matplotlib's 5 % margin puts that tick exactly 0.05/1.1 of the axes height above the bottom
-  (checked to 1e-3 pt); the tick step is 1 (price) and 0.5 (Delta), the only step for which the
-  axes span equals 1.1 x the plotted maximum (the same 5 % margin rule);
-* Gamma: tick step 2 (the only step that fits), zero fixed by the Gamma -> 0 wings (both ends
-  agree, and the zero must land on a tick, which it does to within the stated residual).
+* price and Delta: the first y tick is 0 in every panel (the data minimum is 0, and Matplotlib's
+  5 % margin puts that tick 0.05/1.1 of the axes height above the bottom), with tick steps 1
+  and 0.5. Delta(-2) = 0 and Delta(+2) = 1 are physical anchors that test the Delta scale;
+* Gamma: the tick step is NOT assumed. Matplotlib autoscaled each panel and only column 1 prints
+  labels, so each column is fitted with steps 1, 2 and 2.5 and the best one kept. Zero is fixed by
+  the Gamma -> 0 wings. (Run 1 of B02 assumed step 2 for all columns, which is wrong for column
+  3 and produced a false "column 3 does not fit" conclusion; the review round corrected it.)
 
 Printed labels exist only on the first column. The other columns use the step rules above, so
 their calibration is INFERRED, and the anchor residuals (price(-2), Delta(+-2)) are reported.
 
-Answer (2026-12-20): columns 1 and 2 fit to digitization precision at nu about 0.041-0.042, tau
-about 0.485 and K = 1.000 (the A7 fallback tau = 0.25 does not fit). Column 3 does not fit any
-Heston state with its printed parameters, so no shared three-column state exists. See
-docs/findings/historical_and_stress_2026-12-20.md.
+Answer (2026-12-20, after review): all three columns fit once Gamma is calibrated per column
+(column 3's Gamma step is 1, not 2). Columns 1 and 2 give nu about 0.042, tau about 0.48, K = 1;
+column 3 gives nu about 0.056, tau about 0.44, K = 1 (INFERRED, with a nu-tau degeneracy). The A7
+fallback tau = 0.25 does not fit. See docs/findings/historical_and_stress_2026-12-20.md.
 
 Evidence only. Every state here is INFERRED. The A7 fallback is always reported alongside, and no
 neural network is fitted to anything: only the dashed curves are used and the NN curves are never
@@ -66,6 +67,8 @@ ROWS = ("price", "delta", "gamma")
 FALLBACK = {"K": 1.0, "nu": 0.04, "tau": 0.25}
 # Table I ranges for the unknown state (nu in [0.01, 0.4], tau <= 1); K is free.
 NU_RANGE, TAU_RANGE, K_RANGE = (0.01, 0.4), (0.02, 1.0), (0.25, 40.0)
+GAMMA_STEPS = (1.0, 2.0, 2.5)
+SCAN_STARTS = ((0.04, 0.48, 1.0), (0.06, 0.42, 1.0), (0.03, 0.55, 1.0))
 X_GRID = np.linspace(-2.0, 2.0, 401)
 SIMPLIFY_PT = 1.0 / 9.0  # Matplotlib's default path.simplify_threshold, in points
 SEGMENT = re.compile(
@@ -131,7 +134,7 @@ def extract(pdf: Path) -> dict[tuple[int, str], Panel]:
     return panels
 
 
-def calibrate(panel: Panel) -> dict[str, Any]:
+def calibrate(panel: Panel, gamma_step: float = 2.0) -> dict[str, Any]:
     """Pixel -> data maps and the evidence for them. Gamma's zero is set after resampling."""
     ticks = panel.y_ticks
     step_pt = float(np.mean(np.diff(ticks)))
@@ -147,7 +150,7 @@ def calibrate(panel: Panel) -> dict[str, Any]:
     elif panel.row == "delta":
         info |= {"value_per_tick": 0.5, "zero_pt": ticks[0], "labelled": panel.column == 0}
     else:
-        info |= {"value_per_tick": 2.0, "zero_pt": math.nan, "labelled": panel.column == 0}
+        info |= {"value_per_tick": gamma_step, "zero_pt": math.nan, "labelled": panel.column == 0}
     info["pt_per_unit"] = step_pt / info["value_per_tick"]
     if panel.row in ("price", "delta"):
         # Matplotlib's 5 % margin: the data minimum (0) sits 0.05/1.1 of the height above bottom.
@@ -161,12 +164,14 @@ def calibrate(panel: Panel) -> dict[str, Any]:
     return info
 
 
-def digitize(panels: dict[tuple[int, str], Panel]) -> dict[str, Any]:
+def digitize(
+    panels: dict[tuple[int, str], Panel], gamma_steps: tuple[float, float, float] = (2.0, 2.0, 2.0)
+) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for column in range(3):
         for row in ROWS:
             panel = panels[(column, row)]
-            cal = calibrate(panel)
+            cal = calibrate(panel, gamma_steps[column])
             xc = panel.x0 + panel.width / 2
             x = (panel.vertices[:, 0] - xc) / cal["x_pt_per_unit"]
             if row == "gamma":
@@ -271,18 +276,14 @@ def residuals(
     k: float,
     settings: FourierSettings,
     curves: tuple[NDArray[np.float64], ...] | None = None,
+    rows: tuple[str, ...] = ROWS,
 ) -> NDArray[np.float64]:
-    """(digitized - model) / sigma for price, Delta and Gamma. Price = K u, Gamma = KΓ / K."""
+    """(digitized - model) / sigma for the chosen rows. Price = K u, Gamma = KΓ / K."""
     u, delta, k_gamma = curves or fourier_curve(COLUMNS[column], nu, tau, X_GRID, settings)
     sigma = noise_scales(digital, column)
     d = {row: np.array(digital[f"{column}:{row}"]["resampled_401"]) for row in ROWS}
-    return np.concatenate(
-        [
-            (d["price"] - k * u) / sigma["price"],
-            (d["delta"] - delta) / sigma["delta"],
-            (d["gamma"] - k_gamma / k) / sigma["gamma"],
-        ]
-    )
+    model = {"price": k * u, "delta": delta, "gamma": k_gamma / k}
+    return np.concatenate([(d[row] - model[row]) / sigma[row] for row in rows])
 
 
 def components(
@@ -332,16 +333,14 @@ def refine(
     start: tuple[float, float, float],
     settings: FourierSettings,
     nu_min: float = NU_RANGE[0],
+    rows: tuple[str, ...] = ROWS,
 ) -> dict[str, Any]:
-    """Least squares in (nu, tau, log K) from a grid start, within the Table I box.
-
-    ``nu_min`` below Table I's 0.01 is used once, for column 3, whose best fit sits on that bound.
-    """
+    """Least squares in (nu, tau, log K) from a grid start, within the Table I box."""
 
     def fun(theta: NDArray[np.float64]) -> NDArray[np.float64]:
         nu, tau, logk = (float(a) for a in theta)
         return np.concatenate(
-            [residuals(digital, c, nu, tau, math.exp(logk), settings) for c in columns]
+            [residuals(digital, c, nu, tau, math.exp(logk), settings, rows=rows) for c in columns]
         )
 
     result = least_squares(
@@ -368,10 +367,25 @@ def describe(
     digital: dict[str, Any], columns: tuple[int, ...], state: dict[str, float], s: FourierSettings
 ) -> dict[str, Any]:
     fit = {c: components(digital, c, state["nu"], state["tau"], state["K"], s) for c in columns}
-    r = np.concatenate(
-        [residuals(digital, c, state["nu"], state["tau"], state["K"], s) for c in columns]
-    )
-    return {**state, "mean_sq_residual": float(np.mean(r**2)), "per_column_rms_max": fit}
+
+    def mean_sq(rows: tuple[str, ...]) -> float:
+        r = np.concatenate(
+            [
+                residuals(digital, c, state["nu"], state["tau"], state["K"], s, rows=rows)
+                for c in columns
+            ]
+        )
+        return float(np.mean(r**2))
+
+    return {
+        **state,
+        "nu_tau": state["nu"] * state["tau"],
+        "mean_sq_residual": mean_sq(ROWS),
+        # Delta alone is calibration-independent: both ends are pinned at 0 and 1 by physics.
+        "mean_sq_residual_delta_only": mean_sq(("delta",)),
+        "mean_sq_residual_price_delta": mean_sq(("price", "delta")),
+        "per_column_rms_max": fit,
+    }
 
 
 def plausible(
@@ -406,9 +420,27 @@ def main() -> None:
     args = parser.parse_args()
 
     check = self_check()
-    digital = digitize(extract(args.pdf))
+    panels = extract(args.pdf)
     coarse = FourierSettings(cutoff=512, nodes=4096)
     fine = FourierSettings()
+    # Only column 1 prints its tick labels, and Matplotlib autoscaled each panel, so the Gamma
+    # tick step of columns 2 and 3 is not known. Fit each column with every candidate step and
+    # keep the one that fits (a wrong step leaves a residual of order 100, the right one ~ 0.02).
+    gamma_scan: dict[str, Any] = {}
+    chosen = [2.0, 2.0, 2.0]
+    for column in range(3):
+        scores = {}
+        for step in GAMMA_STEPS:
+            steps = (step, step, step)
+            trial = digitize(panels, steps)
+            best_trial = min(
+                (refine(trial, (column,), start, coarse) for start in SCAN_STARTS),
+                key=lambda r: r["mean_sq_residual"],
+            )
+            scores[str(step)] = best_trial
+        gamma_scan[str(column)] = scores
+        chosen[column] = float(min(scores, key=lambda k: scores[k]["mean_sq_residual"]))
+    digital = digitize(panels, (chosen[0], chosen[1], chosen[2]))
     tables = grid_tables(digital, coarse, args.n_nu, args.n_tau, args.n_k)
 
     fits: dict[str, Any] = {}
@@ -454,14 +486,20 @@ def main() -> None:
                 fine,
             ),
         }
-    # Column 3 sits on Table I's nu = 0.01 bound: check whether the bound, not the model, is
-    # the problem by letting nu go ten times lower (outside Table I, so reported separately).
-    low = refine(digital, (2,), (0.01, 0.48, 0.84), coarse, nu_min=0.001)
-    fits["column3_nu_below_table_I"] = {
-        "columns": [2],
-        "status": "INFERRED (nu outside Table I)",
-        "refined": describe(digital, (2,), {k: low[k] for k in ("nu", "tau", "K")}, fine),
-    }
+    # Price and Delta only: independent of every Gamma calibration choice.
+    for column in range(3):
+        best = min(
+            (
+                refine(digital, (column,), start, coarse, rows=("price", "delta"))
+                for start in SCAN_STARTS
+            ),
+            key=lambda r: r["mean_sq_residual"],
+        )
+        fits[f"column{column + 1}_price_delta_only"] = {
+            "columns": [column],
+            "status": "INFERRED",
+            "refined": describe(digital, (column,), {k: best[k] for k in ("nu", "tau", "K")}, fine),
+        }
     anchors = {
         f"{c}": {
             "price_at_minus2": digital[f"{c}:price"]["resampled_401"][0],
@@ -482,6 +520,8 @@ def main() -> None:
         "status": "INFERRED",
         "pdf": str(args.pdf.name),
         "vectorized_vs_scalar_fourier_max_abs": check,
+        "gamma_step_scan": gamma_scan,
+        "gamma_steps_chosen": chosen,
         "digitized": digital,
         "anchors": anchors,
         "grid": {

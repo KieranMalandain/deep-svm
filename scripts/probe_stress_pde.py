@@ -421,6 +421,16 @@ def run_case(case: Case) -> dict[str, Any]:
     return result
 
 
+def _label_bound(gaps: list[float]) -> float:
+    """|Richardson-extrapolated gap| plus the extrapolation's own error.
+
+    The second term is the change between the extrapolations from the last two level pairs. The
+    extrapolated gap alone is the best estimate of the label error; the sum is the conservative one.
+    """
+    ext = [gaps[k] + (gaps[k] - gaps[k - 1]) / 3.0 for k in (len(gaps) - 2, len(gaps) - 1)]
+    return abs(ext[1]) + abs(ext[1] - ext[0])
+
+
 def analyse(r: dict[str, Any]) -> dict[str, Any]:
     """Richardson analysis of the joint ladder and the P02-style would-be status."""
     label = r["label_fourier"]
@@ -443,7 +453,7 @@ def analyse(r: dict[str, Any]) -> dict[str, Any]:
         uncertainty = abs(d_last) / 3.0
         gap_ext = extrapolated - label[o]
         asymptotic = 2.5 <= ratio <= 6.0
-        small = abs(gap_ext) <= max(3 * uncertainty, GAP_FLOOR[o])
+        small = abs(gap_ext) <= max(uncertainty, GAP_FLOOR[o])
         if not asymptotic:
             verdict = "INCONCLUSIVE"
         else:
@@ -456,6 +466,8 @@ def analyse(r: dict[str, Any]) -> dict[str, Any]:
             "gaps_by_level": gaps,
             "ratio_last": ratio,
             "extrapolated_gap": gap_ext,
+            "label_error_bound": _label_bound(gaps),
+            "detection_threshold": abs(d_last),
             "richardson_uncertainty": uncertainty,
             "finest_gap": gaps[-1],
             "finest_gap_over_budget": abs(gaps[-1]) / PDE_BUDGET[o],
@@ -485,6 +497,19 @@ def _percentile(values: list[float], q: float) -> float:
 def summarize(raw: Path, fig3: Path | None) -> dict[str, Any]:
     """Group the per-point analysis into the numbers the findings document quotes."""
     results = json.loads(raw.read_text(encoding="utf-8"))["results"]
+    # Re-derive every stored quantity that depends on the verdict rule, so a raw file written by
+    # an earlier rule (|gap| <= 3 x uncertainty) is re-judged by the current one without re-running.
+    for r in results:
+        for o, name in enumerate(OUTPUTS):
+            a = r["analysis"][name]
+            unc = a["richardson_uncertainty"]
+            a["label_error_bound"] = _label_bound(a["gaps_by_level"])
+            a["detection_threshold"] = 3 * unc
+            if 2.5 <= a["ratio_last"] <= 6.0:
+                small = abs(a["extrapolated_gap"]) <= max(unc, GAP_FLOOR[o])
+                a["verdict"] = "PDE_ERROR" if small else "LABEL_SUSPECT"
+            else:
+                a["verdict"] = "INCONCLUSIVE"
     groups: dict[str, list[dict[str, Any]]] = {}
     for r in results:
         tau, fm = r["inputs"]["tau"], r["feller_margin"]
@@ -495,6 +520,26 @@ def summarize(raw: Path, fig3: Path | None) -> dict[str, Any]:
         for key in keys:
             groups.setdefault(key, []).append(r)
     out: dict[str, Any] = {"groups": {}, "points": len(results)}
+    near_money = [r for r in results if r["source"] == "a02-near-money"]
+    out["label_error_bound_headline"] = {
+        scope: {
+            name: {
+                "extrapolated_gap_max": max(
+                    abs(r["analysis"][name]["extrapolated_gap"]) for r in rows
+                ),
+                "max": max(r["analysis"][name]["label_error_bound"] for r in rows),
+                "median": _percentile([r["analysis"][name]["label_error_bound"] for r in rows], 50),
+                "detection_threshold_median": _percentile(
+                    [r["analysis"][name]["detection_threshold"] for r in rows], 50
+                ),
+                "detection_threshold_max": max(
+                    r["analysis"][name]["detection_threshold"] for r in rows
+                ),
+            }
+            for name in OUTPUTS
+        }
+        for scope, rows in (("near_money_audit_46", near_money), ("all_99", results))
+    }
     for key, rows in sorted(groups.items()):
         entry: dict[str, Any] = {"points": len(rows)}
         for o, name in enumerate(OUTPUTS):
@@ -548,8 +593,40 @@ def summarize(raw: Path, fig3: Path | None) -> dict[str, Any]:
     ]
     out["points_detail"] = results
     if fig3 is not None:
-        out["fig3"] = json.loads(fig3.read_text(encoding="utf-8"))
-    return out
+        figure = json.loads(fig3.read_text(encoding="utf-8"))
+        for entry in figure["digitized"].values():  # raw polyline vertices are not evidence
+            entry.pop("vertices_x", None)
+            entry.pop("vertices_y", None)
+        out["fig3"] = figure
+    out["task"] = "B02"
+    out["note"] = "Evidence only. No label status, floor or gate is changed by this file."
+    out["settings"] = {
+        "levels_nx_nv_steps": LEVELS,
+        "stretch_beta": [3.0, 3.0],
+        "domain": [1.6, 0.8],
+        "domain_check_extended_to": [2.4, 1.2],
+        "p02_pde_budget": PDE_BUDGET,
+        "gap_floor_small": GAP_FLOOR,
+        "verdict_rule": (
+            "ratio of the last two level changes in [2.5, 6] and |Richardson-extrapolated PDE - "
+            "Fourier| <= max(|d_last|/3, 1% of the P02 budget): PDE_ERROR; same ratio but larger: "
+            "LABEL_SUSPECT; ratio outside: INCONCLUSIVE. The rule cannot see a label error "
+            "smaller than about |d_last| (detection_threshold)."
+        ),
+        "label_error_bound": "|extrapolated gap| + |change between the last two extrapolations|",
+        "rounding": "6 significant digits",
+    }
+    return _round(out)
+
+
+def _round(value: Any) -> Any:
+    if isinstance(value, float):
+        return float(f"{value:.6g}") if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _round(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_round(v) for v in value]
+    return value
 
 
 def main() -> None:

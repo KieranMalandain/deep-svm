@@ -1,7 +1,7 @@
 STATUS: GREEN
 PROCEED: YES
 BLOCKED-ON: NONE
-SUMMARY: Stretched PDE converges to Fourier labels at 99 stress points (PDE error); Fig. 3 cols 1-2 fit tau~0.48, K=1.
+SUMMARY: Stretched PDE converges to Fourier labels at 99 stress points; Fig. 3 fits tau~0.48-0.49, K=1 (all 3 columns).
 
 # B02 — Stress PDE refinement and Figure 3 digitization
 
@@ -9,8 +9,8 @@ SUMMARY: Stretched PDE converges to Fourier labels at 99 stress points (PDE erro
 | --- | --- |
 | **Branch** | `phase-b/B02-stress-and-fig3` |
 | **Agent / date** | Claude Sonnet 5.5, 2026-12-20 |
-| **Wall clock** | about 3 h 40 min including the 46 min PDE run (budget: 3 hours) |
-| **Commits** | 1, listed below |
+| **Wall clock** | about 3 h 40 min including the 46 min PDE run, plus the review round (budget: 3 hours; **over budget**) |
+| **Commits** | 2, listed below |
 
 ## 1. What was done
 
@@ -49,27 +49,35 @@ All gates passed.
 | confirm-short, k = 4 gap: u / Delta / KΓ | +1.1e−7 / +1.4e−5 / +7.4e−4 (P02 uniform worst 1.5e−2 Delta, 9.3e−1 KΓ) |
 | confirm-feller, k = 4 gap | +5.6e−7 / +8.1e−6 / −8.6e−4 (P02 4.0e−4 u, 1.6e−3 Delta, 3.1e−1 KΓ) |
 | v008-s01-x051, k = 4 gap | +3.8e−7 / +8.0e−6 / −2.7e−4 (KΓ ratio 14.6, inconclusive) |
-| Fig. 3 columns 1–2 shared fit | ν 0.0424, τ 0.4822, K 0.9998, mean-sq residual 0.027 (INFERRED) |
-| Fig. 3 column 3 | no Heston state fits, residual 146 even with ν below Table I |
-| A7 fallback residual | 96 / 171 / 184 (cols 1–3) |
+| Label error where measured (max extrapolated gap), near-money / all | u 5.7e−9 / 4.3e−8; Delta 8.1e−7 / 2.8e−6; KΓ 2.4e−4 / 6.0e−4 (conservative bounds 1.2e−7 / 4.1e−7; 7.4e−6 / 2.9e−5; 2.5e−3 / 5.3e−3) |
+| Verdict rule limit | cannot see a label error below about \|d_last\| (median detection threshold Delta 4.2e−5, max 1.7e−4) |
+| Parameter group τ ≤ 0.05 and \|x\| ≤ 0.2 | 35 points, worst finest gap Delta 5.5e−5, KΓ 4.5e−3 (dense_strike v135, τ = 0.0069) |
+| Fig. 3 Gamma step (cols 1, 2, 3) | 2, 2, 1 (fitted from {1, 2, 2.5}) |
+| Fig. 3 fits (ν, τ, K) | col 1 (0.0422, 0.4845, 0.9996); col 2 (0.0408, 0.4869, 1.0002); col 3 (0.0538, 0.4481, 1.0009); all shared (0.0421, 0.4864, 1.0005), mean-sq 0.03 / 0.015 / 0.042 / 0.069 (INFERRED) |
+| A7 fallback residual | 96 / 171 / 152 (cols 1–3), Delta only 33 / 54 / 36 |
 
 ## 5. What was ruled out, and by what evidence
 
-See findings §4: label error in the stress regimes, ν/time/domain limiting the audit, uniform clustering sufficing, the fallback τ = 0.25 reproducing Figure 3, column 3 fitting with ν outside Table I.
+See findings §4. The first version's "column 3 fits no Heston state" is retracted (wrong Gamma step).
 
 ## 6. Caveats
 
-None blocking. The 41 inconclusive outputs are all inside the P02 budgets. The 88 audit points were not run to k = 4. Fig. 3 calibration of columns 2 and 3 rests on autoscale step rules checked by anchors, not printed labels. "Would-be status" and the lower floors in findings §2 are illustrations, proposed not applied.
+None blocking. The 41 inconclusive outputs are all inside the P02 budgets. The 88 audit points were not run to k = 4. Fig. 3 calibration of columns 2 and 3 is fitted, not printed. No evidence for 1.2 ≤ |x| ≤ 2, high ν, √(ντ) < 0.0133 or τ < 0.0023 (findings §2). "Would-be status" ignores the audit's cheap checks and bulk-observed term (v146-s13-x060 was a cheap-check failure). Worst finest gap 4.5e−3 and P02-style worst 5.9e−3 are different metrics. A quintic spline cuts the confirm-short KΓ gap by about 40 % (7.4e−4 to 4.5e−4), so part of that "PDE error" is interpolation.
 
 ## 7. Observations
 
-- The proposed floors depend on adopting the stretched grid as the PDE reference; the A02 audit solver (`deep_svm.adi`) is unchanged.
-- Column 3 of Figure 3 may have a mislabelled or differently normalized parameter set; untested.
+- The A02 audit solver (`deep_svm.adi`) is unchanged. Floors are a PDE-confirmation policy and a Kieran decision.
 - `docs/PROJECT_STATE.md` Open list updated.
 
 ## 8. Questions raised
 
 NONE.
+
+## 8b. Review round (Opus 5.5 review: REQUEST-CHANGES, fixed)
+
+- **Blocking: Figure 3 column 3.** I had assumed Gamma step 2 in all columns, which gave K = 0.839 and "column 3 fits no Heston state". The Gamma step is now fitted per column from {1, 2, 2.5}: columns 1 and 2 choose 2, column 3 chooses 1 (mean-sq 0.042). Column 3 is reported as an INFERRED state with a ν–τ degeneracy, and the claim that no shared three-column state exists is retracted in the findings, this file, the script docstring and `PROJECT_STATE.md`; a shared state fits all three at 0.069. The reviewer's price + Delta-only column 3 fit (ν 0.064, τ 0.416, K 1.0006, 0.017) reproduces.
+- **Important.** The Q-A02 wording now states the coverage caveats and that any floor is a PDE-confirmation policy; the headline is the per-point label-error estimate and the detection limit; `LABEL_SUSPECT` tightened to |extrapolated gap| > max(|d_last|/3, floor) and re-derived from the raw results (counts unchanged: 256 / 41 / 0); a parameter-based τ ≤ 0.05 group is reported. Note on the label bound: I report the maximum extrapolated gap (the figures 4.3e−8, 8.1e−7 / 2.8e−6 and 6.0e−4 requested) and, separately, a conservative bound adding the change between the last two extrapolations, because |d_last|/3 is the finest level's own error and not the extrapolation's.
+- **Nits.** Tautological checks dropped; price(+2) discussion corrected; the fallback is excluded by Delta alone; would-be status caveat, metric distinction, quintic spline note, budget overrun, and a fully regenerable evidence file (written entirely by `summarize`) are in.
 
 ## 9. Commits
 
