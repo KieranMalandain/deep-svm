@@ -78,12 +78,12 @@ PASS  lockfile        0.0s
 PASS  ruff lint       0.0s
 PASS  ruff format     0.0s
 PASS  pyrefly         0.4s
-PASS  pytest         68.8s
+PASS  pytest         73.0s
 ===============================
 ```
 
-231 passed, 3 deselected (`needs_data`; run separately: 3 passed, including bit-identity with the committed A04 smoke and P10 with the real labels). pyrefly: 0 errors. Baseline at the cut was 173 default tests;
-A06 adds 58. Runtime-only check (`uv sync --locked --no-dev` in a separate environment):
+246 passed, 3 deselected (`needs_data`; run separately: 3 passed, including bit-identity with the committed A04 smoke and P10 with the real labels). pyrefly: 0 errors. Baseline at the cut was 173 default tests;
+A06 adds 73 (58 in the first round, 15 in the review round). Runtime-only check (`uv sync --locked --no-dev` in a separate environment):
 
 ```text
 25 modules imported OK (runtime-only env, no dev group)
@@ -94,20 +94,20 @@ run.py --help (no-dev) exit=0
 
 ## 4. Measurements
 
-**Mac preflight dry run** (clean tree at 8aafc2e, `uv run python run.py preflight --device cpu --labels`, 65 s wall, exit 0):
+**Mac preflight dry run** (clean tree at 2f40a1e, `uv run python run.py preflight --device cpu --labels`, 65 s wall, exit 0):
 
 ```text
-deep-svm preflight: device=cpu started 2026-12-20 03:03:09
+deep-svm preflight: device=cpu started 2026-12-20 04:04:28
 [PASS] P0   torch version | measured: 2.16.0 | threshold: == 2.16.0
 [PASS] P0   uv.lock matches the committed lock | measured: sha 276a2de646ea | threshold: == HEAD:uv.lock 276a2de646ea
-[PASS] P0   git tree clean | measured: 8aafc2e577fa dirty=False | threshold: dirty == False
+[PASS] P0   git tree clean | measured: 2f40a1e1e357 dirty=False | threshold: dirty == False
 [SKIP] P0   glibc >= 2.28 | measured: no glibc (not Linux) | threshold: >= 2.28 | Linux-only check
 [PASS] P0   CPU | measured: Apple M1 Max avx512=None | np.tanh/arctanh may differ by ulp on AVX-512 (review N4); P3 allows 4 ulp
 [SKIP] P0   GPU facts (driver, CUDA, device, MIG) | measured: device cpu | threshold: driver >= 580, CUDA 13.x | GPU-only
 [SKIP] P2   CUBLAS_WORKSPACE_CONFIG set | measured: device cpu | threshold: :4096:8 or :16:8 | GPU-only
 [PASS] P1   python fcntl.flock on the run directory | measured: ok | threshold: no error
 [SKIP] P1   shell flock -n on the run directory | measured: flock(1) not installed | threshold: exit 0 | not on macOS
-[PASS] P1   64 MB atomic write (fsync, replace) | measured: 0.01 s, 610 GiB free | threshold: completes, size correct
+[PASS] P1   64 MB atomic write (fsync, replace) | measured: 0.01 s, 611 GiB free | threshold: completes, size correct
 [PASS] P3   initial state-dict sha256 | measured: 3f8a965080703b25 | threshold: == reference 3f8a965080703b25
 [PASS] P3   pool branch, nu, tau columns | measured: identical | threshold: bit-identical
 [PASS] P3   pool x column (head rows) | measured: max 0.0 ulp | threshold: <= 4 ulp
@@ -130,7 +130,7 @@ deep-svm preflight: device=cpu started 2026-12-20 03:03:09
 [PASS] P9   resume after the signal stop vs uninterrupted smoke | measured: bit-identical | threshold: bit-identical or section rules
 [PASS] P10  label-verify | measured: 213 files, manifest d2af7b87 | threshold: 213 files, manifest d2af7b87
 [PASS] P10  smoke checkpoint scored on CPU (headline, 4 vectors) | measured: written to p10_scorecard_headline_4vectors.json | threshold: informational | the 1e-9 same-checkpoint comparison needs one .pt on both machines: rsync ckpt_final.pt of the smoke home and run `run.py eval` on the Mac (BOUCHET_HPC.md)
-preflight.json written to /private/tmp/claude-501/s/398956995503/scratchpad/A06/dry2/out/preflight.json (63 s)
+preflight.json written to /private/tmp/claude-501/s/398956995503/scratchpad/A06/dry3/out/preflight.json (62 s)
 PREFLIGHT MAC-DRY-RUN: 23 checks ran, no FAIL, 0 WARN; 9 GPU- or Linux-only checks skipped (P0, P1, P2, P4, P6, P7, P8); this is not a GO
 ```
 
@@ -205,7 +205,12 @@ NONE.
 
 ## 9. Commits
 
+See §11 for the full list including the review round.
+
 ```text
+2f40a1e Close the review's preflight findings: segment-vs-lead gate, incremental report, budgets
+5a65573 Close the review's training-side findings: OOM advice, handler order, NaN in the last gradient
+723b9b3 Record the A06 result: gate, Mac dry run, findings-to-status table
 8aafc2e Document what the Mac verified, update the project state, reword the dry-run final line
 136b790 Commit the Mac float64 CPU reference that preflight P3 and P5 compare against
 2283ddb Fuse the per-parameter finiteness checks into one reduction (review N2)
@@ -241,4 +246,39 @@ a6ebe3a Make the training path safe to run unattended on a GPU node (review I1,I
  tests/test_training_smoke.py                       |   32 +-
  tests/test_x0_convention.py                        |  223 ++++
  23 files changed, 4070 insertions(+), 202 deletions(-)
+```
+
+---
+
+## 11. Review round (independent Opus 5.5 review of 723b9b3: approved with nits)
+
+Gate re-run after the fixes: all 5 PASS, 246 passed, 3 deselected (3 `needs_data` passed). Config fingerprints unchanged (`baseline_r` 9425c881, `baseline_b` cf57ec5b, `training_smoke` fdc42cad); the A04 smoke bit-identity test (`needs_data`) still passes. Mac dry run re-run at 2f40a1e: 65 s, last line `PREFLIGHT MAC-DRY-RUN` (pasted in §4).
+
+| Item | Resolution | Commit |
+| --- | --- | --- |
+| I-1 GO with a segment that misses the signal lead | P8's segment check is now one segment at 6.2 closures/it **plus the P7-measured checkpoint write** against the lead. With self-requeue needed (recommended time > `--partition-max`) a miss is a **FAIL** (NO-GO); without it, a WARN. A GO under self-requeue ends with `self_requeue=needed signal_lead>=…s max_lbfgs_segment=…`. Boundary tests: 250 x 6.2 x 0.3 = 465 s, plus 100 s write passes (565 <= 600), plus 140 s fails (605 > 600), and the safe segment is checked to fit | 2f40a1e |
+| I-2 OOM advice | `oom.json` now says to start a fresh run with a smaller chunk_size (same for R and B) and that resuming under another one is refused; `chunk_size` stays in the fingerprint. Test asserts the text | 5a65573 |
+| I-3 incremental report, P7 budget, timeout | `preflight.json` is rewritten (atomically) after every row; P7 has `--p7-budget-s` (default 1200 s): a thread sends SIGUSR1 once the training handler exists, the loop stops at a safe point and the rates are measured on what finished (WARN; FAIL if no L-BFGS iteration finished). P7 now runs 200 Adam + 250 L-BFGS iterations in segments of 50 to make that possible (closures/iteration is slightly conservative by the extra head closures). `subprocess.TimeoutExpired` is a FAIL row. Runbook srun time is 02:00:00. Tests: json present with `final: null` mid-run, timeout path, budget stop, budget exhausted. Finding while testing: an unconditional `threading.Timer` would have killed the process with SIGUSR1's default action before the handler was installed; fixed by waiting for the handler | 2f40a1e |
+| a handler before PID file | reordered; test records the event order | 5a65573 |
+| b dirty tree with `--allow-dirty` | P0 always FAILs a dirty tree (and an unknown dirty state from a failed `git status`); the flag is removed from `preflight` and applies to `train` only | 2f40a1e |
+| c GPU name in the GO line | `gpu="NVIDIA H100 80GB HBM3"`; test | 2f40a1e |
+| d NaN in the last gradient | test puts NaN in the last parameter's gradient (fails if only `flags[0]` were checked) | 5a65573 |
+| e RuntimeError as OOM | `CUBLAS_STATUS_ALLOC_FAILED` or "out of memory" in a plain RuntimeError is OOM (oom.json, exit 3); any other RuntimeError is re-raised; parametrised test | 5a65573 |
+| f P6 Adam timing | 5 warm-up updates, then 20 timed (elapsed between update 5 and 25) | 2f40a1e |
+| g failed `git status` | `dirty` stays `None`, and the production guard now refuses for a git checkout with unknown dirty state; test | 5a65573 |
+| h | not requested | n/a |
+| Docs | The whole `/lbfgs/state` tensor memory (`t`, `al`, `d`, `old_dirs`, `old_stps`, `ro`, `H_diag`, `prev_flat_grad`) is **report-only in resume and cross-device modes, wider than the task spec's `t`/`al`/`d`**, because `old_stps = t * d` inherits the amplification of `t`. A corrupted curvature pair is not invisible: the reviewer measured that `old_dirs` x (1+1e-6) or a dropped pair still fails resume mode through the model and final sections (relative 4.6e-8 and 0.12). Stated in the `checkpoint.py` docstring and here | 5a65573 |
+
+Commits at the end of the review round:
+
+```text
+2f40a1e Close the review's preflight findings: segment-vs-lead gate, incremental report, budgets
+5a65573 Close the review's training-side findings: OOM advice, handler order, NaN in the last gradient
+723b9b3 Record the A06 result: gate, Mac dry run, findings-to-status table
+8aafc2e Document what the Mac verified, update the project state, reword the dry-run final line
+136b790 Commit the Mac float64 CPU reference that preflight P3 and P5 compare against
+2283ddb Fuse the per-parameter finiteness checks into one reduction (review N2)
+7e5b4bf Add the Bouchet preflight, a pinned read-only runbook and a signal-aware Slurm job
+a6ebe3a Make the training path safe to run unattended on a GPU node (review I1,I3,I4,I5,I8,I9,N1,N5,N6)
+87c56a4 Score model Delta at x = 0 as the midpoint of its one-sided limits (Q-A03)
 ```
