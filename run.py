@@ -27,10 +27,18 @@ from deep_svm.pipeline import (
     run_label_manifest,
     run_label_pilot,
     run_label_verify,
+    run_preflight_command,
     run_reference,
     run_score,
     run_train,
     run_validation,
+)
+from deep_svm.train.checkpoint import REL_TOL
+from deep_svm.train.loop import (
+    EXIT_INTERRUPTED,
+    EXIT_OOM,
+    TrainingInterrupted,
+    TrainingOutOfMemory,
 )
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -128,10 +136,40 @@ def train(
         False,
         help="Continue from OUT/ckpt_latest.pt if it exists, else start fresh (Slurm requeue).",
     ),
+    allow_dirty: bool = typer.Option(
+        False, help="Let a baseline_* config run from a dirty tree (recorded in provenance)."
+    ),
+    chunk_size: int | None = typer.Option(
+        None, min=1, help="Override chunk_size (the preflight's choice, same for R and B)."
+    ),
 ) -> None:
-    """Train with Adam, RAR and frozen-pool L-BFGS; write restartable checkpoints."""
+    """Train with Adam, RAR and frozen-pool L-BFGS; write restartable checkpoints.
+
+    Exit codes: 0 finished, 2 refused or failed (message on stderr), 3 device out of memory
+    (OUT/oom.json, no checkpoint written), 75 stopped on SIGUSR1 at a safe point (requeue).
+    """
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    _report(lambda: run_train(train_config(config), out, resume, resume_latest))
+    try:
+        result = run_train(
+            train_config(config),
+            out,
+            resume,
+            resume_latest,
+            config_path=config,
+            allow_dirty=allow_dirty,
+            chunk_size=chunk_size,
+        )
+    except TrainingInterrupted as exc:
+        typer.echo(json.dumps({"status": "interrupted", "checkpoint": str(exc.checkpoint)}))
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(EXIT_INTERRUPTED) from exc
+    except TrainingOutOfMemory as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(EXIT_OOM) from exc
+    except (OSError, ValueError, PolarsError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(json.dumps(result, allow_nan=False))
 
 
 @app.command(name="eval")
@@ -154,9 +192,46 @@ def jump_check(checkpoint: Path = typer.Option(..., help="Checkpoint written by 
 
 
 @app.command()
-def checkpoint_diff(left: Path, right: Path) -> None:
-    """Compare two checkpoints leaf by leaf (max abs difference per section, bit-identical?)."""
-    _report(lambda: run_checkpoint_diff(left, right))
+def checkpoint_diff(
+    left: Path,
+    right: Path,
+    mode: str = typer.Option(
+        "exact", help="exact (bit-identical), resume (same device) or cross-device (CUDA vs CPU)."
+    ),
+    rel_tol: float = typer.Option(REL_TOL, help="Relative tolerance on model/Adam/history leaves."),
+) -> None:
+    """Compare two checkpoints leaf by leaf, judged under MODE (docs/BOUCHET_HPC.md section 3)."""
+    _report(lambda: run_checkpoint_diff(left, right, mode, rel_tol))
+
+
+@app.command()
+def preflight(
+    out: Path = typer.Option(..., help="Directory for preflight.json (small, rsync it home)."),
+    run_dir_parent: Path = typer.Option(..., help="Scratch directory for the check runs."),
+    device: str = typer.Option("cuda", help="cuda on a GPU node; cpu is the Mac dry run."),
+    labels: bool = typer.Option(False, help="Also run P10 (label-verify, scored smoke)."),
+    partition_max: str | None = typer.Option(None, help="Partition time limit, e.g. 3-00:00:00."),
+    lead_seconds: float = typer.Option(600.0, help="The #SBATCH --signal lead time in seconds."),
+    p7_budget_s: float = typer.Option(
+        1200.0, help="Wall budget of P7 (long L-BFGS stretch); on expiry it measures what ran."
+    ),
+    reference: Path | None = typer.Option(
+        None, help="Mac reference JSON for P3/P5 (default: the committed A06 reference)."
+    ),
+    write_reference: Path | None = typer.Option(
+        None, help="Write the Mac reference JSON (P3, P5) to this path and exit."
+    ),
+) -> None:
+    """One go/no-go for the first GPU session: checks P0-P10, ends in GO, NO-GO or MAC-DRY-RUN."""
+    try:
+        code = run_preflight_command(
+            out, run_dir_parent, device, labels, partition_max, lead_seconds,
+            write_reference, typer.echo, reference, p7_budget_s,
+        )  # fmt: skip
+    except (OSError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    raise typer.Exit(code)
 
 
 if __name__ == "__main__":
