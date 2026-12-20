@@ -74,3 +74,20 @@ scorecard unchanged, but score the network's Greeks at x = 0 as the mean of the 
 limits (x = ±1e-9), or equivalently report every Greek slice both with and without the x = 0 rows,
 and state which one is the Phase B selection metric before any R-vs-B comparison. Price (u) is
 unaffected.
+
+**Correction (orchestrator, 2026-12-20):** only Delta is affected. KΓ is continuous at
+x = 0: the payoff contributes e^{-2x}(u_xx − u_x) = 0 on both sides (its Gamma is a
+point mass the network never represents), and the tie convention also gives 0 at x = 0.
+Measured on a random network at τ = 0.25: KΓ is +0.001009 at x = −1e−6, 0 and +1e−6,
+while Delta is −0.001668, −0.001668 and +0.998332. Model Delta = 1{x>0} + S(x) with S
+smooth, so autodiff at x = 0 returns the left limit S(0). A trained model that cancels
+the jump has S(0) ≈ Δ_true − 1/2, so the current convention charges about 0.5 at every
+x = 0 row whatever the model quality. On the headline grid x = 0 is 4,096 of the 12,288
+near-strike rows. The dense-strike grid (109 points in |x| ≤ 0.05, down to ±1e−7) measures
+the genuine structural cost of the jump.
+
+**Answer (Kieran, 2026-12-20):** Midpoint + report both. Score model Delta at x = 0
+as the mean of its one-sided limits (Δ(0⁻) + Δ(0⁺))/2 = S(0) + 1/2, and report every
+Delta slice both with and without the x = 0 rows. KΓ and price scoring are unchanged.
+Implemented in A06 before any R-vs-B comparison.
+
