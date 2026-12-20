@@ -13,6 +13,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import platform
 import signal
 import subprocess
 import sys
@@ -59,12 +60,29 @@ def _run_cli() -> Any:
 
 # ------------------------------------------------- CPU stays bit-identical to the A04 smoke (I4)
 
-# Fingerprints of the TINY config's checkpoints, produced by the A04 code at epic commit
-# c3cdb88 (before any A06 change) with scratch/golden.py: model, Adam state, pools and counters.
+# What the A04 code (epic commit c3cdb88, before any A06 change) produced for the TINY config,
+# in two forms. Both come from `python scripts`-free steps documented in the A06b result section:
+#   * exact SHA-256 over every model, Adam and pool byte plus the counters, valid ONLY on the
+#     machine type that made it (macOS arm64): float64 reductions and libm differ in the last bits
+#     elsewhere, and the repo rule (the A02 lesson) is no bit-equality across platforms;
+#   * per-tensor numeric fingerprints (norm, sum, three fixed random projections), compared with
+#     a relative tolerance everywhere else. The test is never skipped.
 _GOLDEN = {
     "adam_end": "6d74ed4216a967440168f7cacf2a4104812e05ced3cd6a9021758091ab506bb7",
     "final": "bb502beae341c347e085cd0c820d3715c63a238a00346b753e36fedc344866fd",
 }
+_GOLDEN_PLATFORM = ("darwin", "arm64")
+_GOLDEN_FINGERPRINTS = json.loads(
+    (Path(__file__).parent / "fixtures" / "a04_tiny_fingerprints.json").read_text()
+)
+# Tolerances, relative to each tensor's L2 norm. Evidence for the size of honest platform noise:
+# the review measured a 1e-16 weight perturbation growing to about 2e-15 through Adam and to
+# about 1.7e-11 in the final weights after L-BFGS (its line search amplifies). The Adam-stage
+# tolerance leaves ~5 orders of margin over that noise, the final one ~4. What a real regression
+# does is far larger: a 1% learning-rate change moves the tiny model's weights by ~1e-4 relative,
+# a changed seed, batch draw, RAR slot or Adam epsilon moves them by 1e-6 to 1, and any counter
+# or pool-row error is compared exactly or at 1e-9 here.
+_FINGERPRINT_TOLERANCE = {"adam_end": 1e-9, "final": 1e-7}
 
 
 def _fingerprint(payload: dict[str, Any]) -> str:
@@ -86,11 +104,49 @@ def _fingerprint(payload: dict[str, Any]) -> str:
     return h.hexdigest()
 
 
-def test_cpu_training_is_bit_identical_to_the_a04_code(tmp_path: Path):
-    """A06 changes nothing numerically on CPU: the fingerprints equal those of the A04 code."""
+def tensor_fingerprints(payload: dict[str, Any]) -> dict[str, Any]:
+    """Numeric fingerprints of everything ``_fingerprint`` hashes, keyed by tensor path."""
+    from deep_svm.preflight import fingerprint_state
+
+    tensors: dict[str, torch.Tensor] = {}
+    for key, value in payload["model"].items():
+        tensors[f"model/{key}"] = value
+    for pid, state in payload["adam"]["state"].items():
+        for key, value in state.items():
+            tensors[f"adam/{pid}/{key}"] = torch.as_tensor(value, dtype=torch.float64)
+    for name, pool in payload["pools"].items():
+        for part, value in pool.items():
+            tensors[f"pools/{name}/{part}"] = value
+    return fingerprint_state(tensors)
+
+
+def test_cpu_training_matches_the_a04_code(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """A06 changes nothing numerically on CPU.
+
+    On the machine type that produced the reference (macOS arm64) the match is bit-exact. On any
+    other platform the same run is compared tensor by tensor with a stated relative tolerance;
+    the measured differences are printed so the CI log records the platform noise.
+    """
+    from deep_svm.preflight import compare_fingerprints
+
     run_training(tiny(), tmp_path)
+    exact = (sys.platform, platform.machine()) == _GOLDEN_PLATFORM
+    measured = {}
     for name, golden in _GOLDEN.items():
-        assert _fingerprint(load_checkpoint(tmp_path / f"ckpt_{name}.pt")) == golden, name
+        payload = load_checkpoint(tmp_path / f"ckpt_{name}.pt")
+        reference = _GOLDEN_FINGERPRINTS[name]
+        measured[name] = compare_fingerprints(tensor_fingerprints(payload), reference["tensors"])
+        assert payload["counters"] == reference["counters"], name
+        if exact:
+            assert _fingerprint(payload) == golden, name
+    with capsys.disabled():
+        print(
+            f"\n[a04-golden] platform={sys.platform}/{platform.machine()} "
+            f"exact_sha_checked={exact} "
+            + " ".join(f"{k}_rel={v:.3e}" for k, v in measured.items())
+        )
+    for name, error in measured.items():
+        assert error <= _FINGERPRINT_TOLERANCE[name], (name, error)
 
 
 def _strip_additive(payload: dict[str, Any]) -> dict[str, Any]:
