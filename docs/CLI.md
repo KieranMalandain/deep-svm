@@ -1,61 +1,47 @@
-# Synthetic demo CLI
+# Heston reference and evaluation CLI
 
-Only build and show are implemented. Neither computes option prices
-(REPO_BUILD_GUIDE §6).
+Run the commands from a checkout with `uv sync --locked` completed.
+
+| Command | Inputs | Output |
+| --- | --- | --- |
+| `reference` | Nine explicit points from the configured discovery YAML | JSON with Fourier records, method identity and independent QuantLib prices |
+| `verify-validation` | `--target local` by default. The name resolves through `config/settings.yaml`. | JSON with the frozen validation suite hash and both grid counts |
+| `score REFERENCE PREDICTIONS` | Two JSON arrays of canonical result and prediction rows. Each may also be wrapped in a `rows` field. | JSON with per-slice metrics, signed errors and option-shape diagnostics |
+| `label-pilot --vectors N` | Evenly spread vectors of both validation grids | JSON throughput and a forecast of the full labeling wall time |
+| `audit-pde [--limit N]` | Seeded stratified sample from the public grids | 900 PDE audit points in resumable chunks under `data/a02_labels/audit/` |
+| `label-bulk` | Frozen validation and diagnostic arrays, plus the audit outputs | Label chunks under `data/a02_labels/labels/`. A chunk is reused only if its engine hash is current |
+| `label-manifest [--summary PATH]` | The label store | SHA-256 manifest of every output, key reconciliation and the compact `A02_summary.json` |
+| `label-verify [--chunk GRID:INDEX]` | The label store and manifest | Re-hash result, and optionally a byte comparison with a replayed chunk |
+| `train --config YAML --out DIR [--resume CKPT \| --resume-latest] [--chunk-size N] [--allow-dirty]` | A training YAML (`config/training_smoke.yaml`, `baseline_r.yaml`, `baseline_b.yaml`) | Adam on plan-section-3 minibatches (or full pools with `adam.batching: full`) + RAR + whole-pool frozen L-BFGS. Checkpoints `DIR/ckpt_*.pt`, `summary.json` (losses per phase, counters, timings, peak memory) and `history.json`. Needs no data files. Exit codes: 0 done, 2 refused or failed, 3 device out of memory (`DIR/oom.json`, no checkpoint written), 75 stopped on SIGUSR1 at a safe point (requeue). A `baseline_*` config refuses a dirty tree unless `--allow-dirty` |
+| `eval --checkpoint CKPT --grid headline\|dense_strike --out DIR [--vectors N] [--figure]` | A checkpoint, the A02 labels and the frozen public validation arrays | `DIR/scorecard_<grid>.json`: sliced scorecard on `accepted` reference outputs only, with requested/eligible counts. Model Delta at x = 0 is the midpoint of its one-sided limits (Q-A03) and every Delta slice appears twice, `<slice>` and `<slice>_excl_x0`; `kink_rows` splits the x = 0 rows. One grid per call. `--figure` also writes the smoke figure |
+| `jump-check --checkpoint CKPT` | A checkpoint | The A1 unit-Delta-jump table (A03 method) on that model's weights |
+| `checkpoint-diff LEFT RIGHT [--mode exact\|resume\|cross-device] [--rel-tol 1e-9]` | Two checkpoints | Differences per section, a `bit_identical` flag and a `passed` verdict under the mode: `exact` bit-identical; `resume` exact counters/RNG/pools/RAR hashes, relative 1e-9 on model/Adam/history, L-BFGS internals reported only; `cross-device` also ignores device, config hash and CUDA RNG |
+| `preflight --out DIR --run-dir-parent DIR [--device cuda\|cpu] [--labels] [--partition-max T] [--lead-seconds 600] [--p7-budget-s 1200] [--write-reference PATH]` | A GPU node (or `--device cpu`, the Mac dry run), `A06_preflight_reference.json` | One row per check P0-P10 (PASS/WARN/FAIL/SKIP), `DIR/preflight.json`, and a last line `PREFLIGHT GO chunk_size=… gpu=… forecast_R=… forecast_B=… recommended_time=…`, `PREFLIGHT NO-GO: …` or `PREFLIGHT MAC-DRY-RUN …`. Exit 1 on NO-GO |
 
 ```bash
 uv run python run.py --help
-uv run python run.py build --help
+uv run python run.py reference
+uv run python run.py verify-validation --target local
+uv run python run.py score data/qualified-reference.json data/predictions.json
+
+# Gate A smoke run (A04), then resume from its mid-run checkpoint and compare
+uv run python run.py train --config config/training_smoke.yaml --out data/a04_smoke/uninterrupted
+uv run python run.py train --config config/training_smoke.yaml --out data/a04_smoke/resumed \
+  --resume data/a04_smoke/uninterrupted/ckpt_adam_000025.pt
+uv run python run.py checkpoint-diff data/a04_smoke/uninterrupted/ckpt_final.pt \
+  data/a04_smoke/resumed/ckpt_final.pt
+uv run python run.py eval --checkpoint data/a04_smoke/uninterrupted/ckpt_final.pt \
+  --grid headline --out data/a04_smoke/eval --figure
+uv run python run.py jump-check --checkpoint data/a04_smoke/uninterrupted/ckpt_final.pt
 ```
 
-## Commands
+`train` refuses to start a fresh run in a directory that already holds checkpoints, refuses to
+resume under a different config, and refuses `device: cuda` when torch sees no GPU (all exit 2).
+On Bouchet see [BOUCHET_HPC.md](BOUCHET_HPC.md).
 
-| Command | What it does |
-| --- | --- |
-| `build` | Fetch a window, transform it, upsert into the store. |
-| `show` | Print the head of the store. Read-only. |
-
-## Flags
-
-| Flag | Values | Default | Meaning |
-| --- | --- | --- | --- |
-| `--source` | `demo` | `demo` | Build only. Synthetic observations. |
-| `--target` | a name from `config/settings.yaml` | `local` | Resolves the backend. **Names only, never paths.** |
-| `--start` | ISO date | see below | Build only. Inclusive start. |
-| `--end` | ISO date | see below | Build only. Inclusive end. |
-| `--date` | ISO date | — | Build only. Shorthand for `--start X --end X`. |
-| `--limit` | int | `10` | (`show` only) rows to print. |
-
-## The window, and why the default is what it is
-
-| Given | Resolves to |
-| --- | --- |
-| nothing | yesterday → yesterday |
-| `--date D` | D → D |
-| `--start A --end B` | A → B |
-| `--date` **and** `--start`/`--end` | error: pick one form |
-| only one of `--start` and `--end` | error: state both ends explicitly |
-| `--end` before `--start` | error |
-
-Days are calendar days, including weekends. Invalid config exits with code 2.
-Both commands accept `--target local` and `--help`. Only build accepts a window.
-
-## Worked examples
-
-```bash
-# Steady state: yesterday's session into the local store.
-uv run python run.py build
-
-# One named session, e.g. re-running a day that failed.
-uv run python run.py build --date 2026-09-01
-
-# A backfill window.
-uv run python run.py build --start 2026-08-01 --end 2026-08-31
-
-# Inspect what landed.
-uv run python run.py show --limit 20
-```
-
-The same window and configuration give identical rows on repeat. A different
-window can overwrite overlapping values because the synthetic counter restarts.
-A missing store reads as an empty frame.
+Each command supports `--help`. An unknown target, unreadable input or
+inconsistent comparison exits with code 2. The reference command keeps numerical
+failures in its results and leaves reference convergence to a separate qualification run. The validation
+verifier reads the frozen validation data
+already present at the configured target. The score command requires identical
+physical queries for every key. See the [numerical contract](SPEC.md#4-canonical-schema).

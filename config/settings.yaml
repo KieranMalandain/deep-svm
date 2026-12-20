@@ -1,18 +1,49 @@
-# Environments, targets, paths, tunables. NOT domain content — that is domain.yaml.
-#
-# Anything machine-specific goes in `config/settings.local.yaml`, which is
-# gitignored. Never commit a path that only exists on your laptop.
-
-table: observations
-
-# Named targets. `--target <name>` resolves through here. A raw path on the
-# command line is how production gets clobbered, so there is no flag for one.
+# P02's finest declared settings are the reference command's diagnostic levels.
+fourier:
+  cutoff: 2048
+  nodes: 32768
+quantlib_order: 192
 targets:
   local:
-    kind: local
-    root: data
+    store: data/p03_frozen
+    manifest: docs/campaigns/2026-12-phase0/results/P03_manifest.json
 
-  # Phase 4 (§2.4). Uncomment when the account exists; no pipeline change needed.
-  # prod:
-  #   kind: warehouse
-  #   root: <resolved by the backend, not a filesystem path>
+# A02 bulk labeling. Budgets and floors repeat the frozen P02 values in config/convergence.yaml
+# (tests/test_labels.py asserts they agree). Floors are the P02 *ordinary* provisional floors
+# accepted by Q-02: the largest empirical floor over the four ordinary confirmation cases.
+labels:
+  store: data/a02_labels
+  chunk_vectors: 4
+  workers: 9
+  coarse_cutoff: 1024
+  coarse_nodes: 16384
+  coarse_order: 144
+  bump_fractions: [0.0005, 0.00025]
+  price_tolerance: 1.0e-8
+  controls_tolerance: 1.0e-8
+  greek_tolerances: [5.0e-6, 5.0e-4]
+  pde_tolerances: [1.0e-4, 1.0e-3, 2.5e-2]
+  floors: [2.6241189268805254e-05, 0.0004180662082642339, 0.017069105582976807]
+  short_tau: 0.05
+  # P02 confirm-short u floor (P02_confirmation.json), used for u at tau <= short_tau.
+  short_u_floor: 4.809776437251709e-05
+  # Stratified PDE audit (Q-02). Input-only seeded draws, then the last two PDE levels per axis
+  # of config/convergence.yaml (the final two-level change is what P02 tested).
+  audit:
+    seed: 20261219
+    counts:
+      ordinary: 120
+      atm: 120
+      wings: 120
+      short_maturity: 120
+      low_variance: 120
+      high_variance: 120
+      dense_atm: 60
+      feller_failing: 120
+    space: [[0.025, 0.01], [0.0125, 0.005]]
+    steps: [64, 128]
+    domain: [[1.6, 0.8], [3.2, 1.6]]
+    chunk_points: 12
+    # Queries stay inside the previous domain level [1.6, 0.8] by a margin, so the domain-change
+    # check is not dominated by truncation at the edge.
+    max_abs_x: 1.2

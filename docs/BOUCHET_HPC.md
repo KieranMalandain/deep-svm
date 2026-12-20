@@ -1,0 +1,292 @@
+# Running on Yale Bouchet (Slurm + uv): a read-only, pinned deploy
+
+**Status: written on a laptop, never run on Bouchet.** Everything in `<ANGLE_BRACKETS>` is a site
+fact nobody on this project has verified (host, account, partition, GPU type, paths, quotas,
+purge policy). Fill them in from the YCRC documentation or the cluster itself, once, and replace
+the placeholder here with the checked value and the date. Do not guess a value because it looks
+plausible: a wrong partition costs a queue wait, a wrong path can fill `$HOME`.
+
+The first session is one command, `run.py preflight` (section 4). It either ends in
+`PREFLIGHT GO chunk_size=… gpu=… forecast_R=… forecast_B=… recommended_time=…` or says exactly what
+to fix. What was and was not verified before that, on the Mac, is in
+[the A06 findings](findings/preflight_mac_2026-12-20.md).
+
+## 0. Rules of the deploy
+
+- **Bouchet never commits and never pushes.** It holds a read-only copy of one exact tag or
+  commit. Results come back by `rsync`, as compact JSON. Nothing is edited on the cluster.
+- **One commit for both runs.** R and B run from the same tag, the same locked environment, the
+  same typed GPU and the same `CHUNK_SIZE` (the preflight chooses it). They differ only in the x
+  warp. Every checkpoint records the commit, lock hash and GPU it was produced on.
+- A `baseline_*` run refuses a dirty tree (`--allow-dirty` overrides it and is recorded).
+
+| Step | Where | Needs |
+| --- | --- | --- |
+| Tests, smoke run, label building | laptop (macOS arm64) | `uv sync --locked`, `data/` |
+| **Training (Phase B)** | Bouchet GPU node | the pinned copy only: points come from the seeded samplers, **no data files** |
+| Scoring a checkpoint (`run.py eval`) | Bouchet (labels copied, section 8) or the laptop | `data/a02_labels` + `data/p03_frozen` |
+
+## 1. Get the code onto Bouchet (choose one)
+
+Kieran tags the release (agents never tag): `git tag vX.Y.Z` on the commit the results will cite,
+pushed to the remote. Both options below deploy exactly that tag. Provenance works with either:
+a clone reports the SHA, the dirty flag and `git describe` from git; an export has no `.git` and
+reports them from `SOURCE_COMMIT`, a file `git archive` fills in at export time (`export-subst`).
+
+**Option A. A deploy-key clone.**
+
+```bash
+ssh <NETID>@<BOUCHET_LOGIN_HOST>
+ssh-keygen -t ed25519 -f ~/.ssh/deep_svm_deploy -C "bouchet deploy key (read-only)"
+# Add ~/.ssh/deep_svm_deploy.pub in GitHub: repo Settings > Deploy keys, WITHOUT "Allow write access".
+cd <PROJECT_DIR>
+GIT_SSH_COMMAND='ssh -i ~/.ssh/deep_svm_deploy -o IdentitiesOnly=yes' \
+  git clone --branch <TAG> --depth 1 git@github.com:<ORG>/deep-svm.git deep-svm-<TAG>
+cd deep-svm-<TAG> && git rev-parse HEAD && git status --short   # the SHA you tagged; no output
+```
+
+For: `git status` proves the tree is unmodified, the dirty guard works, `git describe` is real.
+Against: needs outbound SSH or HTTPS from the login node (<VERIFY>), and a credential (read-only)
+lives on the cluster.
+
+**Option B. A `git archive` copy.**
+
+```bash
+# on the laptop, from the tagged commit:
+git archive --format=tar.gz --prefix=deep-svm-<TAG>/ -o deep-svm-<TAG>.tar.gz <TAG>
+shasum -a 256 deep-svm-<TAG>.tar.gz
+scp deep-svm-<TAG>.tar.gz <NETID>@<BOUCHET_LOGIN_HOST>:<PROJECT_DIR>/
+# on Bouchet:
+cd <PROJECT_DIR> && sha256sum deep-svm-<TAG>.tar.gz && tar -xzf deep-svm-<TAG>.tar.gz
+cat deep-svm-<TAG>/SOURCE_COMMIT          # <full SHA> and the tag name, filled in by git archive
+```
+
+For: no credential and no network access from the cluster, nothing but the tagged files, no
+history to tempt anyone. Against: no `git status`, so an edit after extraction is not detected
+(the dirty flag is unknown, recorded as `null`); the tarball checksum (compare it with the one
+printed on the laptop) and `chmod -R a-w` on everything except `data/` are the guard.
+
+Either way, nothing on Bouchet runs `git commit`, `git push` or `git pull`. To deploy a new
+version, make a new directory from the new tag.
+
+## 2. First verification: the GPU driver (before anything else)
+
+The lock (`uv.lock`, one file for macOS arm64 and Linux x86_64) installs `torch==2.16.0` with the
+**CUDA 13 wheels** on Linux (`nvidia-*-cu13` packages). The wheels bring their own CUDA runtime
+libraries, so no CUDA toolkit module is needed, but the **NVIDIA driver on the GPU node must be
+version 580 or newer**, and the system **glibc must be 2.28 or newer**. The preflight checks both
+(P0). To look yourself, on a GPU node, not the login node:
+
+```bash
+srun --account=<ACCOUNT> --partition=<GPU_PARTITION> --gres=gpu:<GPU_TYPE>:1 --time=00:10:00 --pty nvidia-smi
+ldd --version | head -1
+```
+
+Read `Driver Version`: **>= 580** (it also prints `CUDA Version: 13.x`) continue. **< 580: STOP.**
+Do not change `pyproject.toml` or `uv.lock`, do not install another torch, do not set an alternate
+index. Send the full `nvidia-smi` output to the orchestrator and wait. The CUDA-12 contingency
+(torch 2.14.1+cu126 in a second extra, with the whole suite re-run under it) is a decision, not a
+workaround; ask YCRC first whether a driver >= 580 or `cuda-compat` is available
+([review C1](findings/cuda_readiness_review_2026-12-20.md)).
+
+Pick the GPU type string from `sinfo -o "%G"` and use that same typed request
+(`--gres=gpu:<GPU_TYPE>:1`) for the preflight and for both runs: fp64 throughput differs up to 30x
+between GPU models, so an untyped request can land R and B, or a requeue, on different hardware.
+
+## 3. Sync once, on the login node
+
+The login node has the network. Build the environment once, from the pinned copy:
+
+```bash
+cd <PROJECT_DIR>/deep-svm-<TAG>
+export UV_CACHE_DIR=<SCRATCH>/uv-cache                         # not under a small $HOME quota
+export UV_PROJECT_ENVIRONMENT=<PROJECT_DIR>/deep-svm-venv
+export UV_PYTHON_INSTALL_DIR=<SCRATCH>/uv-python
+export UV_LINK_MODE=copy
+uv sync --locked                      # about 3.1 GiB of wheels; --locked fails instead of re-locking
+```
+
+Install `uv` as in [SETUP.md](SETUP.md) (user-level, no root). Compute nodes then run
+`uv sync --locked --offline` (a check, no network) and `uv run --frozen --no-sync`, so two jobs
+never race to modify one environment and nothing is installed mid-run. Put the same four `UV_*`
+values into the `scripts/slurm_train.sh` placeholders once.
+
+## 4. Preflight: the go/no-go
+
+```bash
+mkdir -p <SCRATCH>/deep-svm/{runs,logs,preflight}
+srun --account=<ACCOUNT> --partition=<GPU_PARTITION> --gres=gpu:<GPU_TYPE>:1 --cpus-per-task=<CPUS> \
+     --mem=<MEMORY> --time=02:00:00 \
+  env CUBLAS_WORKSPACE_CONFIG=:4096:8 \
+  uv run --frozen --no-sync python run.py preflight \
+     --out <SCRATCH>/deep-svm/preflight --run-dir-parent <SCRATCH>/deep-svm/runs \
+     --partition-max <PARTITION_TIME_LIMIT> [--p7-budget-s 1200] [--labels]
+```
+
+It prints one row per check (PASS, WARN, FAIL or SKIP, the measured value and the threshold) and
+ends with exactly one of `PREFLIGHT GO …`, `PREFLIGHT NO-GO: …` or, on the Mac, `PREFLIGHT
+MAC-DRY-RUN …`. `preflight.json` in `--out` is the compact record: send it back, not the scratch
+run directories. The Mac reference it compares against
+(`docs/campaigns/2026-12-phase-a/results/A06_preflight_reference.json`) is regenerated with
+`uv run python run.py preflight --write-reference <PATH> --out <DIR> --run-dir-parent <DIR>` on the
+Mac, from a clean tree, float64 CPU.
+
+| Check | Verifies | Fails when |
+| --- | --- | --- |
+| P0 | environment: torch 2.16.0, CUDA 13.x, driver >= 580, lock and tree match the commit, glibc | any of those; prints GPU, MIG, `CUDA_VISIBLE_DEVICES`, CPU and AVX-512 |
+| P1 | `fcntl.flock`, shell `flock -n`, a 64 MB atomic write on the run filesystem | any fails |
+| P2 | `CUBLAS_WORKSPACE_CONFIG` is set; deterministic mode raised nowhere in P4/P5 | unset, or it raised |
+| P3 | seed portability against the Mac reference: initial weights, sample pools (x within 4 ulp), batch indices | initial weights, a pool column or a batch checksum differ |
+| P4 | GPU against CPU: `N[1] = -r`, `N[exp x] = 0` to 1e-12, unit-jump table, loss 1e-12, gradient 1e-10 | any out of tolerance |
+| P5 | GPU smoke at chunk 512; restarts from `adam_000025`, `rar_before_000050`, `lbfgs_000002`; against the Mac reference | restart differs beyond the section rules, step-1 loss > 1e-12, model > 1e-9, final > 1e-6 (the RAR selection hash only WARNs) |
+| P6 | fp64/fp32 GEMM rates; closures over the 208,192 baseline rows at chunks 2,048 to 65,536; Adam and RAR timing | informational (WARN if fp64 < 1/16 of fp32) |
+| P7 | 250 L-BFGS iterations after 200 Adam updates at the best chunk | informational |
+| P8 | chunk choice, forecast, `--time`, segment against the signal lead | no chunk within 50% of GPU memory |
+| P9 | SIGUSR1 to a running smoke: checkpoint, exit 75, bit-identical resume | any step |
+| P10 | only with `--labels`: `label-verify` and a scored smoke checkpoint | 213 files and manifest `d2af7b87…` not reproduced |
+
+`preflight.json` is rewritten after every check, so a `scancel` or a crash keeps what ran. P7 has a wall budget (`--p7-budget-s`, default 1200 s); if it runs out the rates are measured on what finished and P7 WARNs.
+
+**GO** needs no FAIL anywhere, a chosen chunk size and a forecast. If the forecast exceeds `--partition-max` the run depends on SIGUSR1 self-requeue, so P8 then also requires one L-BFGS segment (at 6.2 closures/iteration, plus the measured checkpoint write) to fit the `--signal` lead: otherwise it is a FAIL (NO-GO) naming the lead to request and the largest safe `lbfgs.segment`; when it passes, the GO line still states `self_requeue=needed signal_lead>=…s max_lbfgs_segment=…`. Every WARN is listed before the
+last line. A FAIL is a stop: fix it or ask. `--allow-dirty` applies to `train` only: a preflight from a dirty tree always FAILs.
+
+## 5. Submit R and B together
+
+Edit the `#SBATCH` placeholders of `scripts/slurm_train.sh` once (account, partition, typed GPU,
+CPUs, memory, `--time` = the preflight's `recommended_time`, log path), then, with the **same** typed
+GPU and the **same** `CHUNK_SIZE` the preflight printed:
+
+```bash
+export CHUNK_SIZE=<from the PREFLIGHT GO line>
+CONFIG=config/baseline_r.yaml RUN_DIR=<SCRATCH>/deep-svm/runs/baseline_r sbatch scripts/slurm_train.sh
+CONFIG=config/baseline_b.yaml RUN_DIR=<SCRATCH>/deep-svm/runs/baseline_b sbatch scripts/slurm_train.sh
+```
+
+R and B differ only in the x warp (a test enforces it) and share every seed. The script verifies the
+environment offline, prints the provenance, and forwards Slurm's SIGUSR1 to Python. Both configs
+say `device: cuda`; the job fails at start if torch cannot see a GPU, or if CUDA is used without
+`CUBLAS_WORKSPACE_CONFIG` (the script sets it). `--chunk-size` applies the preflight's choice
+without editing the committed YAML; it is part of the config fingerprint, so a resume must use the
+same value.
+
+**Restart and exit codes.** The same `sbatch` command resumes: `--resume-latest` continues from
+`RUN_DIR/ckpt_latest.pt` (else the newest named checkpoint) and refuses a different config.
+
+| `run.py train` exit | Meaning | What the script does |
+| --- | --- | --- |
+| 0 | finished | exit 0 |
+| 2 | refused or failed (dirty tree, different config, no GPU, flock, non-finite loss) | exit 2; read the log |
+| 3 | GPU out of memory; `RUN_DIR/oom.json` has the chunk size and `memory_summary`; no checkpoint was written | exit 3. The chunk size is in the config fingerprint, so a smaller one cannot resume this run: start it fresh (the preflight picks a chunk within 50% of GPU memory to make this unlikely) |
+| 75 | SIGUSR1 honoured at a safe point; `ckpt_latest.pt` is current | `scontrol requeue`; the new job resumes |
+
+SIGUSR1 arrives 600 s before the time limit (`#SBATCH --signal=B:USR1@600`). The process acts on it
+after the current Adam update, after the current RAR event, or when the current L-BFGS segment
+ends, never inside a closure. One 250-iteration segment must therefore fit in the lead time;
+preflight P8 prints the measured segment time and, if it does not fit, the two ways out (a longer
+lead, or a shorter `lbfgs.segment` in **both** baselines: trajectory-neutral, tested, closure
+counters differ). A `TIMEOUT` that the signal did not prevent is not requeued by Slurm: run the
+`sbatch` command again. Requeued jobs append to the same log. One job per `RUN_DIR`: the script
+takes `flock` on `RUN_DIR/.slurm.lock` and `run.py` refuses a directory whose `.run.lock` is held.
+
+**Verify flock (<VERIFY>).** The preflight tests it (P1). By hand:
+
+```bash
+mkdir -p <SCRATCH>/deep-svm/runs && touch <SCRATCH>/deep-svm/runs/.flock_test
+flock -n <SCRATCH>/deep-svm/runs/.flock_test -c 'echo flock works'
+```
+
+If it fails, pick a directory that supports it and record which one in this file. Do not remove
+the lock: two jobs on one run directory corrupt the checkpoints. **Check the scratch purge policy**
+(<VERIFY>) before a multi-day run. Expect about 2 GB per run in `RUN_DIR`.
+
+Watch a run: `squeue -u $USER`, `tail -f <SCRATCH>/deep-svm/logs/<job>.out`.
+
+## 6. Comparing checkpoints: `checkpoint-diff --mode`
+
+`run.py checkpoint-diff LEFT RIGHT --mode exact|resume|cross-device` replaces the single "relative
+1e-10" rule of the earlier runbook, which raised false alarms: a 1e-16 perturbation of the weights
+grows to 1.65e-11 in the weights and 7.3e-5 in the L-BFGS step size `t` (measured on the Mac), because
+the strong-Wolfe line search amplifies it. The verdict is `passed`; `violations` says what failed and
+`reported_only` what was measured but not judged.
+
+| Sections | `exact` | `resume` | `cross-device` |
+| --- | --- | --- | --- |
+| counters, RNG state, pools, stage, `lr_next`, RAR selection hashes, config | exact | exact | exact, except the last row |
+| model, Adam state, history, `final`, other recorded floats | exact | rel <= 1e-9 per leaf | rel <= 1e-9 per leaf |
+| L-BFGS memory (`t`, `al`, `d`, curvature pairs) and the line-search trial rows | exact | reported only | reported only |
+| device in the config, config hash, CUDA RNG | exact | exact | ignored |
+
+Use `exact` for the same process on the same machine (the Mac smoke is bit-identical, 0.0). Use
+`resume` for a GPU run resumed against the uninterrupted GPU run: PASS if bit-identical or if every
+section rule holds. Use `cross-device` for a CUDA checkpoint against a CPU one; pass `--rel-tol 1e-6`
+for a final checkpoint (after L-BFGS the amplification above applies). A counter, RNG state, pool or
+RAR-hash difference is a restart bug in every mode. `--rel-tol` is relative to each leaf's own
+largest value, so a curvature entry of 1e3 and a weight of 1e-2 are judged on their own scales.
+
+## 7. GPU smoke by hand
+
+The preflight does this (P5). To repeat it manually:
+
+```bash
+sed 's/^device: cpu/device: cuda/' config/training_smoke.yaml > <SCRATCH>/deep-svm/smoke_gpu.yaml
+# on a GPU node, with CUBLAS_WORKSPACE_CONFIG=:4096:8 exported:
+uv run --frozen --no-sync python run.py train --config <SCRATCH>/deep-svm/smoke_gpu.yaml \
+  --out <SCRATCH>/deep-svm/runs/smoke_gpu
+uv run --frozen --no-sync python run.py train --config <SCRATCH>/deep-svm/smoke_gpu.yaml \
+  --out <SCRATCH>/deep-svm/runs/smoke_gpu_resumed \
+  --resume <SCRATCH>/deep-svm/runs/smoke_gpu/ckpt_adam_000025.pt
+uv run --frozen --no-sync python run.py checkpoint-diff <SCRATCH>/deep-svm/runs/smoke_gpu/ckpt_final.pt \
+  <SCRATCH>/deep-svm/runs/smoke_gpu_resumed/ckpt_final.pt --mode resume
+```
+
+## 8. Labels and validation data on Bouchet (only to score there)
+
+The A02 labels (47 MB) and the frozen public validation arrays (119 MB) are **not in git**. Either
+copy them from the machine that has them or regenerate the labels; then verify **by value**.
+Never copy or reference `sealed_inputs`:
+
+```bash
+rsync -av --exclude 'sealed_inputs' data/a02_labels data/p03_frozen \
+  <NETID>@<BOUCHET_LOGIN_HOST>:<PROJECT_DIR>/deep-svm-<TAG>/data/
+```
+
+Do **not** regenerate `data/p03_frozen` with `probe_evaluation.py freeze`: it also writes the sealed
+test arrays.
+
+A copy is verified with `uv run --frozen --no-sync python run.py label-verify` (or `preflight
+--labels`). That re-hashes the stored files, which is valid anywhere because `rsync` preserves bytes;
+it must report 213 files and manifest `d2af7b87…`. **Hashes of recomputed labels are
+platform-specific** (byte-equal on macOS arm64 only; a Linux ADI solve differs in the last ulp). Do
+not use `label-verify --chunk GRID:INDEX` or a fresh `label-bulk` on Linux to "confirm" labels with
+hashes. If labels are ever regenerated on Bouchet, compare **values with a stated tolerance**
+(proposal, not agreed: absolute 1e-10 on `u`, far below the smallest accepted floor 2.6e-5).
+
+The same checkpoint scored on two platforms should agree within 1e-9 (the P10 intent). To check it,
+`rsync` one `ckpt_final.pt` home and run `run.py eval` on it on both machines; the preflight writes
+its own scorecard JSON so the Bouchet side already exists.
+
+## 9. Pull compact results back
+
+Training writes under `RUN_DIR`: `summary.json` (losses per phase, counters, wall times, peak memory,
+environment), `history.json` (every Adam step, every L-BFGS closure, RAR events), `oom.json` if it
+ran out of memory, and the checkpoints (each carrying its `sessions` provenance). Score on Bouchet
+if the labels are there (section 8), then bring back the JSON only:
+
+```bash
+uv run --frozen --no-sync python run.py eval --checkpoint <RUN_DIR>/ckpt_final.pt --grid headline \
+  --out <RUN_DIR>/eval
+uv run --frozen --no-sync python run.py eval --checkpoint <RUN_DIR>/ckpt_final.pt --grid dense_strike \
+  --out <RUN_DIR>/eval
+uv run --frozen --no-sync python run.py eval --checkpoint <RUN_DIR>/ckpt_adam_end.pt --grid headline \
+  --out <RUN_DIR>/eval_adam_end        # plan section 3 wants predictions before and after L-BFGS
+uv run --frozen --no-sync python run.py jump-check --checkpoint <RUN_DIR>/ckpt_final.pt > <RUN_DIR>/jump.json
+# on the laptop:
+rsync -av --include='*/' --include='*.json' --exclude='*' \
+  <NETID>@<BOUCHET_LOGIN_HOST>:<SCRATCH>/deep-svm/runs/baseline_r/ data/b_runs/baseline_r/
+```
+
+Delta scorecards report every slice with and without the x = 0 rows, and score x = 0 as the
+midpoint of the model's one-sided limits ([ARCHITECTURE.md](ARCHITECTURE.md), Q-A03). Commit only the
+small JSON that a findings document cites, never a `.pt`. Checkpoints load on any machine
+(`map_location` is applied), so a checkpoint can also be `rsync`ed home to be scored on the laptop;
+that is an exception to "JSON only", not the default.

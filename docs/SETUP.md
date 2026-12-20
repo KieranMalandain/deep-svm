@@ -59,11 +59,11 @@ pytest, and prints a pass/fail table. CI runs the same script, plus a
 runtime-only import check and a gitleaks scan — so a red result here is always
 red there, and a green one almost always green.
 
-Then prove the pipeline runs end to end without any real data:
+Then run the nine-case Heston reference check. It needs the committed
+configuration and runs on CPU:
 
 ```bash
-uv run python run.py build --date 2026-09-01
-uv run python run.py show
+uv run python run.py reference
 ```
 
 ## 5. Editor
