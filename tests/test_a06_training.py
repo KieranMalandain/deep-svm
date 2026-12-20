@@ -602,3 +602,103 @@ def test_lbfgs_segment_length_does_not_change_the_trajectory(tmp_path: Path):
 def test_train_config_baselines_still_validate():
     for name in ("baseline_r", "baseline_b"):
         assert isinstance(train_config(Path(f"config/{name}.yaml")), TrainConfig)
+
+
+# ------------------------------------------------------------------------------- review round
+
+
+def test_a_nan_in_the_last_parameters_gradient_is_caught(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The finiteness check must look at EVERY gradient, not just the first (review nit d)."""
+    original = loop.evaluate_loss
+    calls = {"n": 0}
+
+    def evaluate(model: Any, *args: Any, **kwargs: Any) -> Any:
+        parts = original(model, *args, **kwargs)
+        calls["n"] += 1
+        if calls["n"] == 2:
+            list(model.parameters())[-1].grad[...] = float("nan")
+        return parts
+
+    monkeypatch.setattr(loop, "evaluate_loss", evaluate)
+    with pytest.raises(loop.NonFiniteLossError, match="non-finite"):
+        run_training(tiny(), tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("message", "is_oom"),
+    [
+        ("CUDA error: CUBLAS_STATUS_ALLOC_FAILED when calling cublasCreate", True),
+        ("CUDA error: out of memory", True),
+        ("CUDA error: an illegal memory access was encountered", False),
+        ("boom", False),
+    ],
+)
+def test_only_allocation_failures_count_as_out_of_memory(
+    message: str, is_oom: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    original = loop.evaluate_loss
+    calls = {"n": 0}
+
+    def evaluate(*args: Any, **kwargs: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError(message)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(loop, "evaluate_loss", evaluate)
+    if is_oom:
+        with pytest.raises(TrainingOutOfMemory):
+            run_training(tiny(), tmp_path)
+        record = json.loads((tmp_path / "oom.json").read_text())
+        assert "fresh run" in record["advice"] and "refused" in record["advice"]
+    else:
+        with pytest.raises(RuntimeError, match=message):
+            run_training(tiny(), tmp_path)
+        assert not (tmp_path / "oom.json").exists()
+
+
+def test_the_handler_is_installed_before_the_pid_file_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    events: list[str] = []
+    real_signal, real_write = signal.signal, Path.write_text
+
+    def spy_signal(num: Any, handler: Any) -> Any:
+        if num == signal.SIGUSR1 and isinstance(handler, loop.StopFlag):
+            events.append("handler")
+        return real_signal(num, handler)
+
+    def spy_write(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == ".train.pid":
+            events.append("pid")
+        return real_write(self, *args, **kwargs)
+
+    monkeypatch.setattr(loop.signal, "signal", spy_signal)
+    monkeypatch.setattr(Path, "write_text", spy_write)
+    run_training(tiny(), tmp_path)
+    assert events == ["handler", "pid"]
+
+
+def test_a_failed_git_status_makes_the_production_guard_refuse(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "f").write_text("x")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "x")
+    real = provenance._git
+
+    def broken_status(root: Path, *args: str) -> str | None:
+        return None if args and args[0] == "status" else real(root, *args)
+
+    monkeypatch.setattr(provenance, "_git", broken_status)
+    state = provenance.git_state(repo)
+    assert state["source"] == "git" and state["dirty"] is None
+    with pytest.raises(ValueError, match="git status. failed"):
+        provenance.enforce_clean(Path("config/baseline_r.yaml"), state, False)
+    provenance.enforce_clean(Path("config/baseline_r.yaml"), state, True)  # recorded override
+    provenance.enforce_clean(Path("config/training_smoke.yaml"), state, False)

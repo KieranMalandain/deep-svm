@@ -127,6 +127,11 @@ def enforce_clean(config_path: Path | None, git: dict[str, Any], allow_dirty: bo
             "(no .git and no expanded SOURCE_COMMIT): run from a git checkout or a `git archive` "
             "export of an exact commit, or pass --allow-dirty to record that you chose not to."
         )
+    if git["source"] == "git" and git["dirty"] is None:
+        raise ValueError(
+            f"{config_path} is a production config and `git status` failed, so the tree cannot "
+            "be shown clean: fix the git checkout or pass --allow-dirty to record the choice."
+        )
     if git["dirty"]:
         raise ValueError(
             f"{config_path} is a production config and the working tree is dirty "

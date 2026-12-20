@@ -16,8 +16,12 @@ differ between any two runs and are excluded on purpose.
 * ``resume``: a run resumed from a snapshot against the uninterrupted run, possibly on a GPU where
   a reduction may reorder. Counters, RNG, pools, stage and the RAR selection hashes stay exact;
   model, Adam, history and the other floating-point records pass at a per-leaf relative 1e-9;
-  L-BFGS internals (``t``, ``al``, ``d``, the curvature memory and the line-search trial rows) are
-  REPORTED, never judged: the strong-Wolfe line search amplifies a 1e-16 weight difference to
+  L-BFGS internals are REPORTED, never judged. That is the WHOLE ``/lbfgs/state`` tensor memory
+  (``t``, ``al``, ``d``, ``old_dirs``, ``old_stps``, ``ro``, ``H_diag``, ``prev_flat_grad``), wider
+  than the task spec's ``t``/``al``/``d``, because ``old_stps = t * d`` inherits the amplification
+  of ``t``; plus the line-search trial rows. Corruption there is not invisible: a damaged curvature
+  pair changes the next steps and fails resume mode through the model and the final sections.
+  Why: the strong-Wolfe line search amplifies a 1e-16 weight difference to
   1e-5 in ``t`` (measured, CUDA-readiness review I5) while the weights stay within 1e-11.
 * ``cross-device``: the same, comparing a CUDA run with a CPU run. Also ignores what must differ:
   the device in the config, the config fingerprint that contains it, and the CUDA RNG state.

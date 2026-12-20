@@ -913,10 +913,12 @@ def run_training(
             allow_dirty=allow_dirty,
         )
         pid_file = out / PID_FILE
-        pid_file.write_text(str(os.getpid()), encoding="utf-8")
+        # Handler first, PID file second: the Slurm script forwards SIGUSR1 to whatever PID the
+        # file names, and a signal that arrived before the handler existed would kill the process.
         previous = None
         if threading.current_thread() is threading.main_thread():
             previous = signal.signal(signal.SIGUSR1, stop)
+        pid_file.write_text(str(os.getpid()), encoding="utf-8")
         try:
             return _run_locked(cfg, out, resume, session, stop)
         finally:
@@ -926,6 +928,13 @@ def run_training(
 
 
 PID_FILE = ".train.pid"  # the Slurm script forwards SIGUSR1 to the PID in this file
+
+
+def _is_out_of_memory(exc: BaseException) -> bool:
+    if isinstance(exc, torch.OutOfMemoryError):
+        return True
+    text = str(exc)
+    return "CUBLAS_STATUS_ALLOC_FAILED" in text or "out of memory" in text.lower()
 
 
 def _write_oom_record(out: Path, cfg: TrainConfig, run: _Run | None, exc: BaseException) -> Path:
@@ -945,8 +954,10 @@ def _write_oom_record(out: Path, cfg: TrainConfig, run: _Run | None, exc: BaseEx
         "lbfgs_iterations": None if s is None else s.counters["lbfgs_iterations"],
         "max_memory_allocated_mb": provenance.gpu_peak_mb(torch.device(cfg.device)),
         "memory_summary": torch.cuda.memory_summary() if on_cuda else "not on CUDA",
-        "advice": "Restart from the last regular checkpoint with a smaller chunk_size "
-        "(the gradient does not depend on it) or a GPU with more memory.",
+        # chunk_size is part of the config fingerprint (it changes the summation order, and R and B
+        # must share it), so a smaller chunk cannot RESUME this run: start a fresh one.
+        "advice": "Start a fresh run with a smaller chunk_size (the same for R and B) or on a "
+        "GPU with more memory; resuming under another chunk_size is refused.",
     }
     path = out / "oom.json"
     path.write_text(_json(record), encoding="utf-8")
@@ -981,6 +992,10 @@ def _run_locked(
         if s.stage in ("adam", "lbfgs"):
             run.run_lbfgs()
         return run.finish()
-    except torch.OutOfMemoryError as exc:
+    except RuntimeError as exc:
+        # torch.OutOfMemoryError is a RuntimeError. cuBLAS can also report an allocation failure
+        # as a plain RuntimeError, so those two messages count as OOM. Nothing else does.
+        if not _is_out_of_memory(exc):
+            raise
         record = _write_oom_record(out, cfg, run, exc)
         raise TrainingOutOfMemory(record, str(exc).splitlines()[0]) from exc
