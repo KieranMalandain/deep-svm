@@ -46,16 +46,22 @@ class FrozenGrid:
             raise IndexError(f"{self.name}: point index out of bounds {indices}")
         return f"{self.split}-{self.name}-v{vector:03d}-s{state:02d}-x{strike_index:03d}"
 
-    def queries(self) -> pl.DataFrame:
-        """Use the same IDs for bulk data regardless of how the caller batches pricing."""
-        vectors, states, strikes = self.points.shape[:3]
+    def queries(self, vectors: range | None = None) -> pl.DataFrame:
+        """Use the same IDs for bulk data regardless of how the caller batches pricing.
+
+        ``vectors`` selects a contiguous block of branch vectors for chunked bulk work. The IDs and
+        rows are exactly those of the full frame, so chunks concatenate to the whole grid.
+        """
+        selected = range(self.points.shape[0]) if vectors is None else vectors
+        if selected.step != 1 or selected.start < 0 or selected.stop > self.points.shape[0]:
+            raise IndexError(f"{self.name}: invalid vector block {selected}")
+        states, strikes = self.points.shape[1:3]
         width = len(PHYSICAL_FIELDS)
-        frame = pl.DataFrame(
-            self.points.reshape(-1, width), schema=list(PHYSICAL_FIELDS), orient="row"
-        )
+        block = self.points[selected.start : selected.stop]
+        frame = pl.DataFrame(block.reshape(-1, width), schema=list(PHYSICAL_FIELDS), orient="row")
         ids = [
             self.point_id(vector, state, x)
-            for vector in range(vectors)
+            for vector in selected
             for state in range(states)
             for x in range(strikes)
         ]
@@ -65,7 +71,8 @@ class FrozenGrid:
                 pl.lit(self.split).alias("split"),
                 pl.Series("point_id", ids),
                 pl.Series(
-                    "case_id", [case for case in self.case_ids for _ in range(states * strikes)]
+                    "case_id",
+                    [self.case_ids[v] for v in selected for _ in range(states * strikes)],
                 ),
             )
         )

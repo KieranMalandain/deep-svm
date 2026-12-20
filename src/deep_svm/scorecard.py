@@ -74,7 +74,7 @@ def _with_errors(joined: pl.DataFrame) -> pl.DataFrame:
     return joined
 
 
-def _slice_masks() -> dict[str, pl.Expr]:
+def slice_masks() -> dict[str, pl.Expr]:
     x, nu, tau = (pl.col(name) for name in ("x", "nu", "tau"))
     positive = tau > 0
     atm = x.abs() <= 0.05
@@ -174,7 +174,7 @@ def scorecard(reference: FrameInput, predictions: FrameInput) -> Scorecard:
     for group in joined.partition_by(_GROUP, maintain_order=True):
         identity = group.select(*_GROUP, "engine_hash").row(0, named=True)
         shape.append({**identity, **_shape(group)})
-        for name, mask in _slice_masks().items():
+        for name, mask in slice_masks().items():
             subset = group.filter(mask)
             slices.extend(
                 {**identity, "slice": name, **_summary(subset, output)} for output in OUTPUTS

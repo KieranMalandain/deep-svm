@@ -5,3 +5,48 @@ default. Record answers in place.
 
 *(Carried-forward Phase 0 decisions `Q-01` and `Q-02` are answered in
 `docs/campaigns/2026-12-phase0/QUESTIONS.md` and summarized in `00_CONTEXT.md`.)*
+
+## Q-A01 · Keep the P02 regime gates for short maturity and strict-Feller failures?
+
+Raised by A02, 2026-12-19. P02 left Delta and KΓ unresolved at `confirm-short`
+(τ = 0.03) and all three outputs unresolved at `confirm-feller`, each on **one**
+case. A02's stratified PDE audit (898 points, the full P02 comparison set, seed
+20261219) measured those regimes. The strata are dominated by far wings, so the
+audit is split at |x| = 0.2. Points passing every P02 check (u / Delta / KΓ):
+
+| Audited regime | |x| ≤ 0.2 | |x| > 0.2 |
+| --- | --- | --- |
+| Short maturity, τ ≤ 0.05 | 19 / 17 / 16 of 20 | 99 / 99 / 99 of 100 |
+| Strict-Feller failing (Slide 8, Fig. 3) | 21 / 16 / 15 of 26 | 94 / 92 / 92 of 94 |
+| Ordinary window, for comparison (all |x| ≤ 0.2) | 119 / 114 / 117 of 120 | none sampled |
+| ATM, for comparison (all |x| ≤ 0.05) | 117 / 114 / 111 of 120 | none sampled |
+
+Near the money, 15–20 % of short-maturity and 38–42 % of Feller-failing audited
+points fail a Delta or KΓ check, against about 2–7 % for the ordinary window. The
+samples are small (20 and 26 points), so these rates are rough. The apparent
+93–98 % pass rate over the whole strata comes from far wings, where values are tiny
+and the PDE budgets are easy to meet. **Lifting the gates would accept a
+PDE-inconsistent rate of roughly 15–40 % near the money in those regimes.** The
+validation grids contain no Feller-failing keys. Short maturity is 5.0 % of both
+validation grids. Slide 8 and Fig. 3 are 80 % and 67 % Feller-failing.
+
+**Answer (Kieran, 2026-12-19):** Keep both regime gates. Short-maturity (τ ≤ 0.05) Delta/KΓ and all strict-Feller-failing outputs stay `unresolved` with finite raw estimates and null floors. Revisit after Phase B or the optional A05 stress refinement; `cheap_checks_pass_*` keeps lifting a gate a relabel without repricing.
+
+## Q-A02 · Are the P02 ordinary floors adequate for bulk labels?
+
+Raised by A02, 2026-12-19. Blocks nothing in Phase B/C. Q-02 accepted the P02
+provisional floors (u 2.62e-5, Delta 4.18e-4, KΓ 1.71e-2, the largest empirical
+floors over four ordinary cases). Those floors measure how finely the PDE can
+confirm a value, not the label error: the Fourier and QuantLib values agree to
+about 1e-8, and audit non-acceptances are mostly PDE non-convergence (findings).
+Over 898 audited points the observed floor of passing points exceeded the constants
+in 84 of 881 (u), 50 of 857 (Delta) and 10 of 850 (KΓ), at most 3.7, 2.4 and 1.5 times.
+
+Short-maturity `u` is accepted with the ordinary floor, below P02's own
+`confirm-short` `u` floor of 4.810e-5, and the audit reached 8.33e-5 there. Q-02
+covered ordinary floors only.
+
+**Applied (direct use of a documented P02 number):** `u` at τ ≤ 0.05 carries
+`max(ordinary, confirm-short) = 4.809776437251709e-05`. No other floor changed. Floors
+are the same for every row, audited or not. **Still open for Phase D:** revisit the
+floors, for example with a stratum-level 95th percentile, as Q-02 already requires.
