@@ -223,8 +223,9 @@ def test_one_adam_step_chunked_equals_one_full_batch_step():
             for a, b in zip(chunked.parameters(), full.parameters(), strict=True)
         )
         # Summation order differs between chunkings, so the gradient (and so the step) agrees to
-        # rounding, not bitwise. 1e-9 is 1e-6 of lr: a mis-weighted chunk would move weights ~lr.
-        assert worst < 1e-9, (chunk, worst)
+        # rounding, not bitwise (measured 5.6e-17). 1e-12 is 1e-9 of lr: a mis-weighted chunk
+        # would move weights by ~lr.
+        assert worst < 1e-12, (chunk, worst)
 
 
 def _step_lbfgs(chunk: int | None) -> DeepONet:
@@ -257,7 +258,7 @@ def test_one_lbfgs_step_chunked_equals_one_full_batch_step():
             float((a - b).detach().abs().max())
             for a, b in zip(chunked.parameters(), full.parameters(), strict=True)
         )
-        assert worst < 1e-9 * max(1.0, moved), (chunk, worst, moved)
+        assert worst < 1e-10, (chunk, worst, moved)  # measured 5.6e-17 against a 1.2e-2 step
 
 
 # ---------------------------------------------------------------- reduced operator at nu = 0

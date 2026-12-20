@@ -373,6 +373,7 @@ class _Run:
             "boundary": float(parts.boundary),
             "atm": float(parts.atm),
             "closures": s.counters["adam_closures"],
+            "elapsed_s": self.elapsed(),
         }
         s.timings["adam_s"] += time.perf_counter() - start
         last = s.adam_step == cfg.adam.steps
@@ -482,6 +483,7 @@ class _Run:
                     "requested": want,
                     "closures": s.counters["lbfgs_closures"] - closures_before,
                     "loss_at_segment_start": head_loss,
+                    "elapsed_s": self.elapsed(),
                 }
             )
             log.info(

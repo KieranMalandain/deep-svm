@@ -25,7 +25,7 @@ import torch
 from deep_svm.config import TrainConfig
 
 FORMAT = 1
-# Fields that legitimately differ between two runs of the same computation.
+# Keys (at any depth) that legitimately differ between two runs of the same computation.
 _VOLATILE = {"elapsed_s", "timings", "peak_rss_mb", "environment"}
 
 
@@ -56,7 +56,7 @@ def load_checkpoint(path: Path, device: str | torch.device = "cpu") -> dict[str,
 def _leaves(obj: Any, path: str = "") -> Iterator[tuple[str, Any]]:
     if isinstance(obj, dict):
         for key in sorted(obj, key=str):
-            if path == "" and key in _VOLATILE:
+            if key in _VOLATILE:
                 continue
             yield from _leaves(obj[key], f"{path}/{key}")
     elif isinstance(obj, list | tuple):
