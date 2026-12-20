@@ -28,3 +28,44 @@ matters before the Gate B scorecards are frozen (Figure 3 slice) and before Phas
 3. **Figure 3 slice.** Default: keep the frozen A7 fallback slice unchanged, since it is the
    frozen evaluation contract, and add the inferred states as an extra diagnostic slice
    labelled INFERRED.
+
+## Q-B02 · The Eq. 10 baseline converges to the wrong at-the-money price
+
+**Raised:** 2026-12-20 by the orchestrator. **Blocks:** nothing yet. It decides what runs on the
+Mac while Bouchet is unavailable, and whether B05 runs only the planned Eq. 10 pair.
+
+**Evidence** (B03 Mac pilot, seed 17, L-BFGS cut to 500; independent Opus review, reproduced
+by the orchestrator; `docs/findings/mac_pilot_2026-12-20.md` once B03 merges):
+- At x = 0 the trained models keep about a tenth of the true time value: label 0.111, model
+  0.0095 (mean over 41 headline rows with τ > 0.05). This holds for R and B alike. The
+  at-the-money price MAE is 0.093, the same after Adam as after L-BFGS, while the loss fell
+  7–11×.
+- **The cause is structural, not a code bug.**
+  - With u = payoff + c, the true correction solves c_τ − N[c] = r·1{x>0} + (ν/2)δ(x).
+  - The payoff's autodiff u_xx is 0, so the pointwise residual sees only the r·1{x>0}
+    source.
+  - The smooth solution c_b of that reduced problem has about zero residual and meets both
+    boundary targets, so it minimises the loss as formulated.
+  - The trained models match c_b: mean abs diff 6e-4, correlation ≈ 0.998. L-BFGS moved
+    them toward c_b.
+  - Ruled out: the evaluation mapping (model by hand = eval to 4e-17), the labels (= Fourier),
+    the PDE operator (checked term by term), the input order and units, and the pool
+    coverage.
+- Research plan A1 (line 171) predicts this: a residual evaluated away from the strike cannot
+  certify the price. Phase C's V2-A (smoothed payoff, so its u_xx carries the strike source)
+  and V2-B (Black–Scholes base function) are the planned remedies.
+- The near-strike Delta band error, R ≈ B, and "contamination half-width > 0.05 everywhere"
+  all follow from the same mechanism. The full 5,000-iteration Eq. 10 runs are expected to
+  reproduce it.
+
+**Options:**
+1. **Run Phase B as planned** (proposed default). The plan says to preserve Eq. 10 for the
+   main run, and Gate B says to proceed even if price accuracy disappoints. The shortfall is
+   recorded as Gate B condition 3's structural failure, and B05 runs unchanged on Bouchet.
+2. **Also pilot V2-A and V2-B on the Mac now** (recommended alongside option 1). The Mac is
+   idle until Bouchet is reachable. A B01-sized pilot (seed 17, warp B, L-BFGS 500) takes
+   about 3.4 h per run, two at a time. This pulls Phase C pilots forward but does not change
+   the frozen Phase B recipe or Gate B. It needs a small, reviewed `src/` change: a base-function
+   option, with Eq. 10 the unchanged default.
+3. **Change the Phase B recipe** (δ-source term, at-the-money price anchoring). Not
+   recommended: it breaks the controlled replication the plan asks for.
