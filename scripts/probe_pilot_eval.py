@@ -870,7 +870,7 @@ def _score_tables(ev: dict[str, Any]) -> None:
 
 
 def _other_tables(ev: dict[str, Any]) -> None:
-    print("### Gamma shape (final, headline)\n")
+    print("### Gamma shape (headline grid)\n")
     keys = ("negative_gamma_count", "negative_gamma_frequency", "max_negative_k_gamma")
     keys += ("decreasing_segments", "nonconvex_segments", "price_violations", "delta_violations")
     rows = []
