@@ -65,9 +65,12 @@ print("Drive is mounted and writable:", os.listdir("/content/drive/MyDrive")[:5]
 # ===== CELL 2: settings. Edit by hand, then run. =====
 # TAG: a pinned tag of the PUBLIC repo that contains every config in RUNS. v0.3.0rc3 is the first tag with this
 # driver and the seed-29/43 configs (v0.3.0rc2 has only the seed-17 baselines; it had the clean PREFLIGHT GO).
-TAG = "v0.3.0rc3"
+# v0.3.0rc4 is the first tag with config/baseline_b_bs.yaml (the V2-B run, Q-B03).
+TAG = "v0.3.0rc4"
 # RUNS: committed config paths, relative to the repo root, run in this order. Each needs a distinct file name.
 RUNS = ["config/baseline_r.yaml", "config/baseline_b.yaml"]
+# The V2-B run (Black-Scholes base, Q-B03; needs a tag that contains it, v0.3.0rc4 or later):
+# RUNS = ["config/baseline_b_bs.yaml"]
 # DRIVE_DIR: everything is kept here (created if missing). One folder per TAG keeps results from mixing.
 DRIVE_DIR = f"/content/drive/MyDrive/deep-svm-runs/{TAG}/"
 CHUNK = 65536  # the preflight's choice (B06C: about 0.31 s/closure at 65,536)
@@ -396,7 +399,10 @@ class ColabHooks:
     def setup(self, tag, log):
         """uv, clone TAG, verify HEAD is the tag's commit (resolved with ls-remote, never hardcoded), `uv sync --locked`."""
         self.work.mkdir(parents=True, exist_ok=True)
-        if not (pathlib.Path(self.uvbin) / "uv").exists():
+        # Colab's installer puts uv in /usr/local/bin, not ~/.local/bin: look on PATH first so a re-run does not reinstall.
+        if not (
+            shutil.which("uv", path=self.env["PATH"]) or (pathlib.Path(self.uvbin) / "uv").exists()
+        ):
             self._sh("curl -LsSf https://astral.sh/uv/install.sh | sh", log=log)
         repo = self.work / "deep-svm"
         ls = self._sh(

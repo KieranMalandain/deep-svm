@@ -497,3 +497,62 @@ def test_fetch_copies_verifies_and_refuses_a_corrupt_or_unverified_folder(tmp_pa
     m["all_verified"] = False
     (src / "MANIFEST.json").write_text(json.dumps(m))
     assert _fetch(src, tmp_path / "x", home).returncode == 3
+
+
+# ------------------------------------------------------------------------------- B10
+
+
+def test_v2b_config_differs_from_baseline_b_only_in_model_base():
+    """Q-B03: the V2-B run is the baseline_b recipe with a Black-Scholes base and nothing else."""
+    bs, base = _cfg("baseline_b_bs"), _cfg("baseline_b")
+    assert bs["model"].pop("base") == "black_scholes" and "base" not in base["model"]
+    assert bs == base
+    cfg = train_config(Path("config/baseline_b_bs.yaml"))
+    assert (cfg.model.base, cfg.seed, cfg.data.warp, cfg.device) == (
+        "black_scholes",
+        17,
+        "B",
+        "cuda",
+    )
+    fp_b = config_fingerprint(train_config(Path("config/baseline_b.yaml")))
+    assert fp_b.startswith("cf57ec5b") and config_fingerprint(cfg) != fp_b
+
+
+def test_cell_2_documents_the_v2b_run_and_pins_rc4():
+    text = SCRIPT.read_text()
+    assert D.TAG == "v0.3.0rc4" and 'TAG = "v0.3.0rc4"' in PREFLIGHT.read_text()
+    assert 'RUNS = ["config/baseline_b_bs.yaml"]' in text  # commented-out example
+    assert D.RUNS == ["config/baseline_r.yaml", "config/baseline_b.yaml"]
+
+
+def _setup_with_fake_sh(tmp_path: Path, monkeypatch, uv_dir: Path | None):
+    """Run ColabHooks.setup with every shell command faked; return the commands seen."""
+    h = D.ColabHooks(work=tmp_path / "work", runs_local=tmp_path / "runs")
+    home_bin = tmp_path / "nohome"
+    h.uvbin = str(home_bin)
+    h.env = {"PATH": f"{uv_dir}:/nonexistent" if uv_dir else "/nonexistent"}
+    (tmp_path / "work" / "deep-svm").mkdir(parents=True)
+    seen: list[str] = []
+
+    def fake_sh(cmd, cwd=None, log=None, check=True):
+        seen.append(cmd)
+        out = "abc\trefs/tags/v0\n" if cmd.startswith("git ls-remote") else "abc\n"
+        return types.SimpleNamespace(stdout=out, stderr="", returncode=0)
+
+    monkeypatch.setattr(h, "_sh", fake_sh)
+    monkeypatch.setattr(D, "pick_tag_commit", lambda out, tag: "abc")
+    h.setup("v0", lambda m: None)
+    return seen
+
+
+def test_setup_does_not_reinstall_uv_found_on_path(tmp_path: Path, monkeypatch):
+    """B10: uv in /usr/local/bin (Colab) is found on PATH, so a re-run does not reinstall it."""
+    uv_dir = tmp_path / "bin"
+    uv_dir.mkdir()
+    uv = uv_dir / "uv"
+    uv.write_text("#!/bin/sh\n")
+    uv.chmod(0o755)
+    assert not any(
+        "astral.sh" in c for c in _setup_with_fake_sh(tmp_path / "a", monkeypatch, uv_dir)
+    )
+    assert any("astral.sh" in c for c in _setup_with_fake_sh(tmp_path / "b", monkeypatch, None))
