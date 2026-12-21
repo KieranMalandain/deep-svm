@@ -11,4 +11,33 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
-- Created from `kml-repo-template`.
+## 0.3.0rc1 · pre-release on `epic/phase-b` (2026-12-21)
+
+A deployment pin for the first CUDA session (Colab A100) and the V2 pilots, cut before
+Gate B. Pre-release tags sit on the epic, not on `main`. The final `v0.3.0` is tagged on
+`main` when the Phase B epic PR merges.
+
+- **Added.** `model.base` option, with `eq10` the default and bit-identical to v0.2.0:
+  `payoff_signed` (control), `smooth_payoff` with `model.epsilon` (V2-A), and
+  `black_scholes` (V2-B). Configs default to `eq10`, so every existing config fingerprint
+  and checkpoint is unchanged.
+- **Added.** `scripts/pilot_mac.sh`: a detached Mac CPU pilot launcher with `RUNS` and
+  `OUT_ROOT`. Pilot configs `config/pilot_cpu_{r,b}.yaml` and `config/pilot_v2_*.yaml`.
+- **Added.** Probes `scripts/probe_stress_pde.py`, `probe_fig3_fit.py` and
+  `probe_pilot_eval.py`. Findings: stress PDE and Fig. 3 (B02), and the Mac pilot (B03). The
+  pilot found that Eq. 10 with a pointwise residual converges to the wrong at-the-money price,
+  and that the cause is structural (Q-B02).
+- **Fixed.** The package version now follows the tags. `v0.2.0` was tagged on a tree whose
+  `pyproject.toml` still said `0.1.0`. Tags are never moved, so that one stays as it is.
+
+## 0.2.0 · Phase A, Gate A (2026-12-20, PR #6)
+
+Validation labels (A02), the verified Eq. 10 model and Heston operator (A03), restartable
+Adam + RAR + frozen-pool L-BFGS training with eval, jump-check and checkpoint-diff (A04), the
+Q-A03 scoring convention, CUDA hardening and `run.py preflight` (A06). Tagged with
+`pyproject.toml` still at `0.1.0` (see 0.3.0rc1).
+
+## 0.1.0 · Phase 0 (2026-12-19, PR #4)
+
+- Created from `kml-repo-template`. Phase 0 probes, the frozen public campaign inputs, and
+  the Heston reference core.
