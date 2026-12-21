@@ -1,7 +1,7 @@
-STATUS: AMBER
-PROCEED: YES-WITH-CAVEATS
+STATUS: GREEN
+PROCEED: YES
 BLOCKED-ON: NONE
-SUMMARY: First CUDA run on a Colab A100: all checks PASS, NO-GO only from a deliberate VM patch; full run ~36 min.
+SUMMARY: Colab A100: PREFLIGHT GO from a clean v0.3.0rc2 clone (after the rc1 run found 2 bugs); full run ~36 min.
 
 # B06C — First CUDA session: preflight on a Colab A100 from v0.3.0rc1
 
@@ -11,6 +11,23 @@ SUMMARY: First CUDA run on a Colab A100: all checks PASS, NO-GO only from a deli
 | **Agent / date** | Claude Sonnet 5.5, 2026-12-21 |
 | **Wall clock** | agent about 1 h 20 min (allocation retries) plus Kieran's browser run (budget: 3 h) |
 | **Commits** | see section 9 |
+
+## 0. Addendum (orchestrator, 2026-12-21): clean GO at v0.3.0rc2
+
+After B07 fixed both bugs, Kieran tagged `v0.3.0rc2` (`636b883`) and re-ran the notebook driver
+on a fresh browser A100, with an untouched clone:
+
+> `PREFLIGHT GO chunk_size=65536 gpu="NVIDIA A100-SXM4-40GB" forecast_R=00:36:03 forecast_B=00:36:03 recommended_time=03:37:48`
+
+- **Rows.** Every row is PASS. P0 "git tree clean" passes (dirty=False), and P10 (labels) is a
+  SKIP. Raw output: [`B06C_rc2_preflight.json`](B06C_rc2_preflight.json).
+- **Agreement with the rc1 run.** Correctness and cross-platform rows match it: P5 final model
+  rel 3.13e-11, losses 3.47e-11, RAR hash identical, all resumes bit-identical.
+- **Timing.** Within a few percent of rc1: 0.306 s/closure at chunk 65,536, 0.0460 s/Adam update,
+  1.10 closures/iteration, fp64 15.2 TFLOPS.
+- **Compute units.** The re-run used about 0.6 (597.70 → 597.14). The total for B06C is 2.86.
+
+The rc1 sections below are kept as the record of how the two bugs were found.
 
 ## 1. What was done
 
