@@ -1,28 +1,448 @@
 {
-  "task": "B06C",
-  "status": "BLOCKED",
-  "date": "2026-12-21",
-  "colab_cli_version": "0.8.1",
-  "units": {"start": 600.00, "end": 600.00, "used": 0.00,
-            "note": "CPU and T4 diagnostics were allocated and stopped within seconds; the balance did not move. The balance was checked again after every attempt."},
-  "allocation_attempts": {
-    "a100_cli": "about 20 attempts 13:00-14:13 local, all HTTP 503 after the POST /tun/m/assign timed out at ~30 s; one 'precondition failed' at ~13:47 (an unnamed A100 assignment, gpu-a100-s-usc1f0-1clbb40bijdpn, appeared in `colab sessions` at 9.59 units/h; see the findings file: it was stopped by endpoint name)",
-    "h100_cli": "rejected immediately: 'You may not have quota or entitlement for this accelerator on your account'",
-    "cpu_cli": "allocated and READY in 3.6 s; stopped; balance unchanged (confirms account, auth and terms are fine)",
-    "t4_cli": "diagnostic only, nothing run on it: GET 200 then POST 200 in 2.6 s, endpoint gpu-t4-s-usw1b0-..., stopped; balance unchanged"
+ "task": "B06C",
+ "status": "AMBER",
+ "date": "2026-12-21",
+ "colab_cli_version": "0.8.1",
+ "units": {
+  "start": 600.0,
+  "after_cli_diagnostics": 600.0,
+  "end": 597.7,
+  "used": 2.3,
+  "rate_units_per_hour": 9.59,
+  "note": "CLI diagnostics used 0; the 2.3 units are the browser A100 session (Kieran's)."
+ },
+ "allocation_attempts": {
+  "a100_cli": "about 20 attempts 13:00-14:13 local, all HTTP 503 after the POST /tun/m/assign timed out at ~30 s; one 'precondition failed' at ~13:47 (an unnamed A100 assignment, gpu-a100-s-usc1f0-1clbb40bijdpn, appeared in `colab sessions` at 9.59 units/h; see the findings file: it was stopped by endpoint name)",
+  "h100_cli": "rejected immediately: 'You may not have quota or entitlement for this accelerator on your account'",
+  "cpu_cli": "allocated and READY in 3.6 s; stopped; balance unchanged (confirms account, auth and terms are fine)",
+  "t4_cli": "diagnostic only, nothing run on it: GET 200 then POST 200 in 2.6 s, endpoint gpu-t4-s-usw1b0-..., stopped; balance unchanged"
+ },
+ "a100_log_pattern": [
+  "14:09:49 GET /tun/m/assign?variant=GPU&accelerator=A100 -> 200",
+  "14:09:49 POST /tun/m/assign ... -> (30.2 s) 503, body 1459 bytes",
+  "14:10:30 GET -> 200; POST -> (30.3 s) 503",
+  "14:11:20 GET -> 200; POST -> (30.2 s) 503",
+  "14:12:31 GET -> 200; POST -> (30.3 s) 503 ... CLI gives up with 'Backend returned HTTP 503 while allocating A100'"
+ ],
+ "t4_log_pattern": [
+  "14:09:32 GET /tun/m/assign?variant=GPU&accelerator=T4 -> 200",
+  "14:09:32 POST /tun/m/assign -> 200 in 2.6 s, endpoint gpu-t4-s-usw1b0-353y3h5dyqga4"
+ ],
+ "cuda_facts": {
+  "gpu": "NVIDIA A100-SXM4-40GB (cc 8.0, 108 SMs, 39.5 GiB, MIG disabled)",
+  "driver": "580.82.07",
+  "nvidia_smi_cuda": "13.0",
+  "torch": "2.16.0+cu132",
+  "torch_cuda": "13.2",
+  "cudnn": 92801,
+  "glibc": "2.39",
+  "os": "Ubuntu 24.04.5 LTS",
+  "cpu": "Intel Xeon @ 2.20GHz avx512",
+  "python_in_env": "3.11.18",
+  "commit": "15e9e2b39e1e181f04f17a9733d5571ca5c3b0e4",
+  "tag": "v0.3.0rc1",
+  "vm_nproc": 4
+ },
+ "driver_script": "scripts/colab_preflight_notebook.py (plain Python, pasted into notebook cells; py_compile and the CPU-side helpers tested locally)",
+ "sessions_at_end": "empty (`colab sessions`: No active sessions found on server)",
+ "colab_session": "browser A100 runtime opened by Kieran in the web UI, running scripts/colab_preflight_notebook.py; the CLI could not allocate one",
+ "preflight": {
+  "final": "PREFLIGHT NO-GO: P0 git tree clean (15e9e2b39e1e dirty=True)",
+  "elapsed_s": 151.815997562,
+  "decision": {
+   "chunk_size": 65536,
+   "forecast_B": "00:35:23",
+   "forecast_R": "00:35:23",
+   "forecast_bounds": [
+    "00:35:23",
+    "02:45:45"
+   ],
+   "gpu": "NVIDIA A100-SXM4-40GB",
+   "recommended_time": "03:35:29",
+   "required_signal_lead_s": 476,
+   "safe_lbfgs_segment": 252,
+   "self_requeue_needed": false
   },
-  "a100_log_pattern": [
-    "14:09:49 GET /tun/m/assign?variant=GPU&accelerator=A100 -> 200",
-    "14:09:49 POST /tun/m/assign ... -> (30.2 s) 503, body 1459 bytes",
-    "14:10:30 GET -> 200; POST -> (30.3 s) 503",
-    "14:11:20 GET -> 200; POST -> (30.2 s) 503",
-    "14:12:31 GET -> 200; POST -> (30.3 s) 503 ... CLI gives up with 'Backend returned HTTP 503 while allocating A100'"
+  "rows": [
+   {
+    "id": "P0",
+    "name": "torch version",
+    "status": "PASS",
+    "measured": "2.16.0+cu132",
+    "threshold": "== 2.16.0"
+   },
+   {
+    "id": "P0",
+    "name": "uv.lock matches the committed lock",
+    "status": "PASS",
+    "measured": "sha c16b2d2659e3",
+    "threshold": "== HEAD:uv.lock c16b2d2659e3"
+   },
+   {
+    "id": "P0",
+    "name": "git tree clean",
+    "status": "FAIL",
+    "measured": "15e9e2b39e1e dirty=True",
+    "threshold": "dirty == False"
+   },
+   {
+    "id": "P0",
+    "name": "glibc >= 2.28",
+    "status": "PASS",
+    "measured": "2.39",
+    "threshold": ">= 2.28"
+   },
+   {
+    "id": "P0",
+    "name": "CPU",
+    "status": "PASS",
+    "measured": "Intel(R) Xeon(R) CPU @ 2.20GHz avx512=True",
+    "threshold": ""
+   },
+   {
+    "id": "P0",
+    "name": "CUDA available",
+    "status": "PASS",
+    "measured": "True",
+    "threshold": "True"
+   },
+   {
+    "id": "P0",
+    "name": "torch CUDA build",
+    "status": "PASS",
+    "measured": "13.2",
+    "threshold": "13.x"
+   },
+   {
+    "id": "P0",
+    "name": "NVIDIA driver",
+    "status": "PASS",
+    "measured": "580.82.07",
+    "threshold": ">= 580"
+   },
+   {
+    "id": "P0",
+    "name": "GPU",
+    "status": "PASS",
+    "measured": "NVIDIA A100-SXM4-40GB cc8.0 108 SMs 39.5 GiB MIG=Disabled CUDA_VISIBLE_DEVICES=None",
+    "threshold": ""
+   },
+   {
+    "id": "P2",
+    "name": "CUBLAS_WORKSPACE_CONFIG set",
+    "status": "PASS",
+    "measured": ":4096:8",
+    "threshold": ":4096:8 or :16:8"
+   },
+   {
+    "id": "P1",
+    "name": "python fcntl.flock on the run directory",
+    "status": "PASS",
+    "measured": "ok",
+    "threshold": "no error"
+   },
+   {
+    "id": "P1",
+    "name": "shell flock -n on the run directory",
+    "status": "PASS",
+    "measured": "exit 0",
+    "threshold": "exit 0"
+   },
+   {
+    "id": "P1",
+    "name": "64 MB atomic write (fsync, replace)",
+    "status": "PASS",
+    "measured": "0.21 s, 223 GiB free",
+    "threshold": "completes, size correct"
+   },
+   {
+    "id": "P3",
+    "name": "initial state-dict sha256",
+    "status": "PASS",
+    "measured": "3f8a965080703b25",
+    "threshold": "== reference 3f8a965080703b25"
+   },
+   {
+    "id": "P3",
+    "name": "pool branch, nu, tau columns",
+    "status": "PASS",
+    "measured": "identical",
+    "threshold": "bit-identical"
+   },
+   {
+    "id": "P3",
+    "name": "pool x column (head rows)",
+    "status": "PASS",
+    "measured": "max 1.0 ulp",
+    "threshold": "<= 4 ulp"
+   },
+   {
+    "id": "P3",
+    "name": "batch-index checksums, steps 1-50",
+    "status": "PASS",
+    "measured": "identical",
+    "threshold": "bit-identical"
+   },
+   {
+    "id": "P4",
+    "name": "operator identity N[1] = -r on GPU",
+    "status": "PASS",
+    "measured": "max abs 0.00e+00",
+    "threshold": "<= 1e-12"
+   },
+   {
+    "id": "P4",
+    "name": "operator identity N[exp(x)] = 0 on GPU",
+    "status": "PASS",
+    "measured": "max abs 2.50e-16",
+    "threshold": "<= 1e-12"
+   },
+   {
+    "id": "P4",
+    "name": "unit Delta jump table on GPU",
+    "status": "PASS",
+    "measured": "max err/tolerance 0.952",
+    "threshold": "<= 1 at every eps"
+   },
+   {
+    "id": "P4",
+    "name": "loss parts at initialisation, GPU vs CPU",
+    "status": "PASS",
+    "measured": "max rel 0.00e+00",
+    "threshold": "rel <= 1e-12"
+   },
+   {
+    "id": "P4",
+    "name": "gradient at initialisation, GPU vs CPU",
+    "status": "PASS",
+    "measured": "max|dg|/max|g| 1.19e-16",
+    "threshold": "<= 1e-10"
+   },
+   {
+    "id": "P5",
+    "name": "resume from adam_000025",
+    "status": "PASS",
+    "measured": "bit-identical",
+    "threshold": "bit-identical or section rules (resume mode)"
+   },
+   {
+    "id": "P5",
+    "name": "resume from rar_before_000050",
+    "status": "PASS",
+    "measured": "bit-identical",
+    "threshold": "bit-identical or section rules (resume mode)"
+   },
+   {
+    "id": "P5",
+    "name": "resume from lbfgs_000002",
+    "status": "PASS",
+    "measured": "bit-identical",
+    "threshold": "bit-identical or section rules (resume mode)"
+   },
+   {
+    "id": "P5",
+    "name": "step-1 losses vs Mac reference",
+    "status": "PASS",
+    "measured": "rel 0.00e+00",
+    "threshold": "rel <= 1e-12"
+   },
+   {
+    "id": "P5",
+    "name": "model at adam_000025 vs Mac reference",
+    "status": "PASS",
+    "measured": "fingerprint rel 2.47e-15",
+    "threshold": "rel <= 1e-9"
+   },
+   {
+    "id": "P5",
+    "name": "model at adam_end vs Mac reference",
+    "status": "PASS",
+    "measured": "fingerprint rel 1.41e-15",
+    "threshold": "rel <= 1e-9"
+   },
+   {
+    "id": "P5",
+    "name": "RAR selection hash vs Mac reference",
+    "status": "PASS",
+    "measured": "identical",
+    "threshold": "identical"
+   },
+   {
+    "id": "P5",
+    "name": "final model and losses vs Mac reference",
+    "status": "PASS",
+    "measured": "model rel 3.13e-11, losses rel 3.47e-11",
+    "threshold": "rel <= 1e-6"
+   },
+   {
+    "id": "P5",
+    "name": "L-BFGS internals (reported only)",
+    "status": "PASS",
+    "measured": "t=1.714579e-07 (ref 1.714482e-07), n_iter=5, func_evals=34",
+    "threshold": "not judged"
+   },
+   {
+    "id": "P2",
+    "name": "deterministic mode did not raise in P4/P5",
+    "status": "PASS",
+    "measured": "no error",
+    "threshold": "no error"
+   },
+   {
+    "id": "P6",
+    "name": "GEMM 8192^2 throughput",
+    "status": "PASS",
+    "measured": "fp64 16.16 TFLOPS, fp32 19.12 TFLOPS, ratio 1/1.2",
+    "threshold": "fp64 >= 1/16 of fp32"
+   },
+   {
+    "id": "P6",
+    "name": "closure over 208,192 rows, chunk 2048",
+    "status": "PASS",
+    "measured": "1.850 s/closure, peak 0.25 GiB (1% of GPU)",
+    "threshold": "informational"
+   },
+   {
+    "id": "P6",
+    "name": "closure over 208,192 rows, chunk 8192",
+    "status": "PASS",
+    "measured": "0.494 s/closure, peak 0.88 GiB (2% of GPU)",
+    "threshold": "informational"
+   },
+   {
+    "id": "P6",
+    "name": "closure over 208,192 rows, chunk 32768",
+    "status": "PASS",
+    "measured": "0.318 s/closure, peak 3.46 GiB (9% of GPU)",
+    "threshold": "informational"
+   },
+   {
+    "id": "P6",
+    "name": "closure over 208,192 rows, chunk 65536",
+    "status": "PASS",
+    "measured": "0.302 s/closure, peak 6.91 GiB (17% of GPU)",
+    "threshold": "informational"
+   },
+   {
+    "id": "P6",
+    "name": "20 Adam updates after 5 warm-up updates, chunk 65536",
+    "status": "PASS",
+    "measured": "0.0436 s/update",
+    "threshold": "informational"
+   },
+   {
+    "id": "P6",
+    "name": "one RAR event (50,000 candidates)",
+    "status": "PASS",
+    "measured": "0.04 s",
+    "threshold": "informational"
+   },
+   {
+    "id": "P7",
+    "name": "250 L-BFGS iterations at chunk 65536",
+    "status": "PASS",
+    "measured": "1.10 closures/iteration, 0.307 s/closure, checkpoint write 0.21 s, peak 6.96 GiB",
+    "threshold": "informational (measured Mac range 1.1-6.2 closures/iteration)"
+   },
+   {
+    "id": "P8",
+    "name": "chunk size (fastest within 50% of GPU memory, same for R and B)",
+    "status": "PASS",
+    "measured": "65536",
+    "threshold": "peak <= 50% of GPU memory"
+   },
+   {
+    "id": "P8",
+    "name": "forecast per run (R and B are identical in cost)",
+    "status": "PASS",
+    "measured": "00:35:23 at 1.10 closures/it; 00:35:23 at 1.1, 02:45:45 at 6.2",
+    "threshold": "informational"
+   },
+   {
+    "id": "P8",
+    "name": "recommended --time (1.3 x upper bound)",
+    "status": "PASS",
+    "measured": "03:35:29",
+    "threshold": ""
+   },
+   {
+    "id": "P8",
+    "name": "one 250-iteration L-BFGS segment + checkpoint write vs the 600 s signal lead",
+    "status": "PASS",
+    "measured": "85 s measured rate, 476 s at 6.2 closures/it (includes 0.2 s checkpoint write)",
+    "threshold": "<= 600 s"
+   },
+   {
+    "id": "P9",
+    "name": "SIGUSR1 to a running smoke: checkpoint and exit 75",
+    "status": "PASS",
+    "measured": "exit 75",
+    "threshold": "exit 75"
+   },
+   {
+    "id": "P9",
+    "name": "resume after the signal stop vs uninterrupted smoke",
+    "status": "PASS",
+    "measured": "bit-identical",
+    "threshold": "bit-identical or section rules"
+   },
+   {
+    "id": "P10",
+    "name": "labels",
+    "status": "SKIP",
+    "measured": "labels: skipped",
+    "threshold": ""
+   }
   ],
-  "t4_log_pattern": [
-    "14:09:32 GET /tun/m/assign?variant=GPU&accelerator=T4 -> 200",
-    "14:09:32 POST /tun/m/assign -> 200 in 2.6 s, endpoint gpu-t4-s-usw1b0-353y3h5dyqga4"
-  ],
-  "cuda_facts": "none: no A100 session was obtained, so no nvidia-smi, torch, preflight or timing data exist",
-  "driver_script": "scripts/colab_preflight_notebook.py (plain Python, pasted into notebook cells; py_compile and the CPU-side helpers tested locally)",
-  "sessions_at_end": "empty (`colab sessions`: No active sessions found on server)"
+  "cause_of_no_go": "P0 'git tree clean' only: the clone was hot-patched on the VM (preflight.py:498 `**props,` -> `gpu=props,`) to get past bug 2. Every other row PASS, P10 SKIP."
+ },
+ "bugs_found": [
+  "MPLBACKEND=module://matplotlib_inline.backend_inline inherited from Colab makes `import matplotlib` raise ValueError in the project venv (workaround: MPLBACKEND=Agg; fix belongs in B07)",
+  "preflight.py:498 board.add(..., **props) with props containing 'name' -> TypeError multiple values for 'name'; GPU-only branch never ran before (B07 fixes in src)"
+ ],
+ "timing": {
+  "primary": "preflight P6/P7 (the notebook's cell-4 runs at chunk 2048 and 8192 failed on the matplotlib error before the ENV fix)",
+  "closure_208192_rows_s": {
+   "2048": 1.85,
+   "8192": 0.494,
+   "32768": 0.318,
+   "65536": 0.302
+  },
+  "peak_gpu_GiB_closure": {
+   "2048": 0.25,
+   "8192": 0.88,
+   "32768": 3.46,
+   "65536": 6.91
+  },
+  "adam_s_per_update_chunk65536_after_warmup": 0.0436,
+  "rar_event_50000_candidates_s": 0.04,
+  "p7_lbfgs_250_iter": {
+   "closures_per_iter": 1.1,
+   "s_per_closure": 0.307,
+   "checkpoint_write_s": 0.21,
+   "peak_GiB": 6.96
+  },
+  "gemm_8192_TFLOPS": {
+   "fp64": 16.16,
+   "fp32": 19.12
+  },
+  "cell4_chunk32768_20adam_8lbfgs": {
+   "s_per_update_incl_warmup": 0.0618,
+   "s_per_closure": 0.327,
+   "peak_MB": 3570
+  }
+ },
+ "forecast_full_run": {
+  "adam_s": "10000 x 0.0436 = 436",
+  "rar_s": "20 events x 0.04 = 0.8",
+  "lbfgs_s": "5000 x 1.10 x 0.307 = 1688.5",
+  "checkpoints_s": "about 80 x 0.21 = 17",
+  "total_s": 2142,
+  "total_min": 35.7,
+  "preflight_p8": "00:35:23 at 1.10; 02:45:45 at 6.2 closures/it",
+  "units_at_9.59_per_h": 5.7,
+  "units_if_6.2_closures_per_it": 26.5,
+  "recommended_time": "03:35:29",
+  "chunk": 65536
+ }
 }

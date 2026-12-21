@@ -31,6 +31,8 @@ CELL 4  timing: 20 Adam + 8 L-BFGS at chunk 2048/8192/32768      10-25 min     r
 CELL 5  fallback torch 2.14.1+cu126 (ONLY if CELL 2 said CUDA    0 or 10-15    evidence only, never committed;
         is unusable); evidence only, scratch env                              failure is a result
 CELL 6  tarball /content/b06c_results.tar.gz + one-screen summary  <1 min       re-run any time; it just repacks
+A verdict in preflight.json marks CELL 3 done even when it is NO-GO (a result); a crash before one does not.
+MEASURED on 2026-12-21: the whole preflight took 152 s and cost about 2.3 units in all (A100 9.59 units/h).
 Total: about 45-100 min of A100 (about 5-10 compute units). Disconnect the runtime when CELL 6 is done
 (Runtime > Disconnect and delete runtime) so it stops billing.
 
@@ -66,6 +68,8 @@ ENV = {
     "UV_LINK_MODE": "copy",
     "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
     "OMP_NUM_THREADS": "4",
+    # Colab exports a notebook-only matplotlib backend; `import matplotlib` in our venv rejects it.
+    "MPLBACKEND": "Agg",
 }
 ROOT.mkdir(parents=True, exist_ok=True)
 RES.mkdir(parents=True, exist_ok=True)
@@ -236,8 +240,16 @@ if CUDA_OK and not done("cell3"):
     )
     rc = run_detached("preflight", cmd, REPO)
     print("preflight exit code:", rc)
-    if rc is not None:
+    # A verdict (GO or NO-GO, any exit code) is a result; a crash before one is not: clear the
+    # run state so that re-running this cell runs the preflight again.
+    pj = ROOT / "preflight" / "preflight.json"
+    has_verdict = pj.exists() and "final" in json.loads(pj.read_text())
+    if rc is not None and has_verdict:
         mark("cell3")
+    elif rc is not None:
+        for ext in ("rc", "pid"):
+            (RES / f"preflight.{ext}").unlink(missing_ok=True)
+        print("no verdict in preflight.json: read the log tail below, fix, then re-run this cell")
 if (RES / "preflight.log").exists():
     print("\n".join((RES / "preflight.log").read_text().splitlines()[-60:]))
 
@@ -314,7 +326,14 @@ if CUDA_OK:
             (RES / f"oom_{chunk}.json").write_text(json.dumps(row["oom"], indent=1))
         (RES / f"{name}_row.json").write_text(json.dumps(row, indent=1))
         print(row)
-        mark(name)
+        if rc == 0 or "oom" in row:  # an OOM is a result; any other failure is re-run next time
+            mark(name)
+        else:
+            for ext in ("rc", "pid"):
+                (RES / f"{name}.{ext}").unlink(missing_ok=True)
+            print(
+                f"chunk {chunk} failed (exit {rc}): see {RES / (name + '.log')}; re-run this cell"
+            )
 
 # ===== CELL 5: torch 2.14.1+cu126 fallback, ONLY if CELL 2 found CUDA unusable (0 or 10-15 min) =====
 # Evidence only, in a scratch env on this VM; never committed, no pyproject/lock change.
