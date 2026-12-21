@@ -18,6 +18,12 @@ Why this shape, and what it implies:
   outside the graph would silently return derivatives in scaled units.
 * The dot product is unscaled and has no extra bias (plan A3).
 
+B04M adds a ``base`` option (``DeepONetConfig.base``). ``eq10`` (the default) is the ansatz above,
+unchanged bit for bit. The other bases replace the kinked payoff by a function that is smooth for
+tau > 0 and make the head signed, u = base + tau * (b . t), so the strike source (nu/2) delta(x)
+shows up in the pointwise residual instead of hiding in a kink
+(docs/findings/mac_pilot_2026-12-20.md section 8). Every base returns the exact payoff at tau = 0.
+
 The default dtype is float64 because the derivative gates compare second
 derivatives against analytic identities to ~1e-12. Training precision is a
 separate Phase A04/B decision and is a constructor argument, not a code change.
@@ -40,6 +46,11 @@ TRUNK_LOW = tuple(PAPER_BOUNDS[n][0] for n in TRUNK_NAMES)
 TRUNK_HIGH = tuple(PAPER_BOUNDS[n][1] for n in TRUNK_NAMES)
 
 
+BASES = ("eq10", "payoff_signed", "smooth_payoff", "black_scholes")
+# Bases whose u has the payoff's kink at x = 0 for every tau > 0 (Delta has a unit jump there).
+KINKED_BASES = ("eq10", "payoff_signed")
+
+
 @dataclass(frozen=True)
 class DeepONetConfig:
     """Architecture knobs. Defaults are the plan's A3 proposal; the report gives none.
@@ -53,6 +64,16 @@ class DeepONetConfig:
     width: int = 128
     p: int = 128
     depth: int = 4
+    base: str = "eq10"
+    epsilon: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.base not in BASES:
+            raise ValueError(f"unknown base {self.base!r}; choose from {BASES}")
+        if self.base == "smooth_payoff" and (self.epsilon is None or not self.epsilon > 0):
+            raise ValueError(f"base 'smooth_payoff' needs epsilon > 0, got {self.epsilon!r}")
+        if self.base != "smooth_payoff" and self.epsilon is not None:
+            raise ValueError(f"epsilon is only for base 'smooth_payoff', not {self.base!r}")
 
 
 def payoff(x: torch.Tensor) -> torch.Tensor:
@@ -136,9 +157,65 @@ class DeepONet(nn.Module):
         t = self.trunk_net(_scale(trunk, self.trunk_low, self.trunk_high))
         return (b * t).sum(dim=-1)
 
+    @property
+    def kinked(self) -> bool:
+        """True when u keeps the payoff's kink at x = 0 (Delta jumps by one there)."""
+        return self.config.base in KINKED_BASES
+
+    def base_value(self, branch: torch.Tensor, trunk: torch.Tensor) -> torch.Tensor:
+        """The fixed (untrained) part of u. At tau = 0 it is the exact payoff for every base."""
+        x = trunk[..., 0]
+        if self.config.base in KINKED_BASES:
+            return payoff(x)
+        tau = trunk[..., 2]
+        # Double-where: ``torch.where`` evaluates both branches, so the tau = 0 rows get a safe
+        # tau = 1 inside the smooth formula. Without it sqrt(0) / 0-division would put NaN or inf
+        # into the gradients (0 * inf = NaN) even though the selected value is the payoff.
+        positive = tau > 0
+        safe_tau = torch.where(positive, tau, torch.ones_like(tau))
+        r = branch[..., 4]
+        if self.config.base == "smooth_payoff":
+            smooth = _smooth_payoff(x, safe_tau, r, self.config.epsilon or 0.0)
+        else:
+            smooth = _black_scholes(x, trunk[..., 1], safe_tau, r)
+        return torch.where(positive, smooth, payoff(x))
+
     def correction(self, branch: torch.Tensor, trunk: torch.Tensor) -> torch.Tensor:
-        """The smooth part tau * Softplus(b . t). Everything except the payoff."""
-        return trunk[..., 2] * nn.functional.softplus(self.dot(branch, trunk))
+        """u minus the base. eq10: tau * Softplus(b . t) >= 0. Other bases: signed tau * (b . t)."""
+        if self.config.base == "eq10":
+            return trunk[..., 2] * nn.functional.softplus(self.dot(branch, trunk))
+        return trunk[..., 2] * self.dot(branch, trunk)
 
     def forward(self, branch: torch.Tensor, trunk: torch.Tensor) -> torch.Tensor:
-        return payoff(trunk[..., 0]) + self.correction(branch, trunk)
+        if self.config.base == "eq10":
+            return payoff(trunk[..., 0]) + self.correction(branch, trunk)
+        return self.base_value(branch, trunk) + self.correction(branch, trunk)
+
+
+def _smooth_payoff(
+    x: torch.Tensor, tau: torch.Tensor, r: torch.Tensor, epsilon: float
+) -> torch.Tensor:
+    """V2-A: h = ((y - F) + sqrt((y - F)^2 + eps^2 tau)) / 2 with y = exp(x), F = exp(-r tau).
+
+    ``y - F`` is built as expm1(x) - expm1(-r tau) so it stays accurate at small tau. For
+    y - F < 0 the textbook form cancels, so the algebraically equal eps^2 tau / (2 (s - a)) is
+    used there; ``s - a > 0`` always, so neither branch of the ``where`` can divide by zero.
+    Needs tau > 0 (the caller passes the safe tau).
+    """
+    a = torch.expm1(x) - torch.expm1(-r * tau)
+    s = torch.sqrt(a * a + epsilon**2 * tau)
+    return torch.where(a > 0, (a + s) / 2, epsilon**2 * tau / (2 * (s - a)))
+
+
+def _black_scholes(
+    x: torch.Tensor, nu: torch.Tensor, tau: torch.Tensor, r: torch.Tensor
+) -> torch.Tensor:
+    """V2-B: C_BS(S = exp(x), K = 1, r, vol = sqrt(nu), tau) = y N(d1) - F N(d2). Needs tau > 0.
+
+    ``ndtr`` is erfc-based, so the tails keep absolute accuracy; the two terms cancel only
+    where both are O(y) (deep ITM), leaving an absolute error ~1e-16.
+    """
+    s = torch.sqrt(nu * tau)
+    d1 = (x + (r + nu / 2) * tau) / s
+    d2 = d1 - s
+    return torch.exp(x) * torch.special.ndtr(d1) - torch.exp(-r * tau) * torch.special.ndtr(d2)

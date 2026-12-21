@@ -1,9 +1,17 @@
 #!/bin/bash
-# B01: launch (or resume) the Mac CPU pilot of the Phase B seed-17 pair, R and B concurrently.
+# B01/B04M: launch (or resume) Mac CPU pilot runs, concurrently and fully detached.
 #
-#   scripts/pilot_mac.sh            start both runs, fully detached, then return
-#   scripts/pilot_mac.sh --dry-run  print the two commands and change nothing
-#   scripts/pilot_mac.sh --stop     checkpoint both runs at their next safe point and exit 75
+#   scripts/pilot_mac.sh            start the runs, then return
+#   scripts/pilot_mac.sh --dry-run  print the commands and change nothing
+#   scripts/pilot_mac.sh --stop     checkpoint every run at its next safe point and exit 75
+#
+# With no RUNS this is the B01 pair, R and B, into data/b01_pilot/{R,B}/ (unchanged since B01).
+# B04M generalises it with a run list:
+#
+#   RUNS="ctl:config/pilot_v2_ctl.yaml a010:config/pilot_v2_a010.yaml:2 bs:config/pilot_v2_bs.yaml"
+#
+# Each item is NAME:CONFIG[:THREADS]. NAME is the run directory ($PILOT_ROOT/NAME/); the optional
+# THREADS overrides $THREADS for that run. With RUNS set, PILOT_ROOT defaults to data/b04m_pilot.
 #
 # Rerunning the launch command resumes: `--resume-latest` continues from <run>/ckpt_latest.pt when it
 # exists and starts fresh when it does not. The two runs share nothing but the machine.
@@ -16,11 +24,12 @@
 # name committed, reviewed code.
 #
 # Environment overrides:
+#   RUNS               space-separated NAME:CONFIG[:THREADS] list (default: the B01 R and B pair)
 #   THREADS            OMP/MKL threads PER RUN (default 4; the Mac has 10 cores and a parallel
 #                      task may hold 2). Changing it between a start and a resume changes only
 #                      the summation order inside BLAS, not the configuration fingerprint.
-#   PILOT_ROOT         run root (default data/b01_pilot); runs go in $PILOT_ROOT/{R,B}/
-#   PILOT_CONFIG_DIR   directory holding pilot_cpu_{r,b}.yaml (default config)
+#   PILOT_ROOT         run root (default data/b01_pilot, or data/b04m_pilot with RUNS)
+#   PILOT_CONFIG_DIR   directory holding pilot_cpu_{r,b}.yaml for the default pair (default config)
 set -euo pipefail
 
 mode="start"
@@ -33,11 +42,30 @@ esac
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 THREADS="${THREADS:-4}"
-PILOT_ROOT="${PILOT_ROOT:-data/b01_pilot}"
 CONFIG_DIR="${PILOT_CONFIG_DIR:-config}"
+if [[ -n "${RUNS:-}" ]]; then
+  PILOT_ROOT="${PILOT_ROOT:-data/b04m_pilot}"
+  run_list="$RUNS"
+else
+  PILOT_ROOT="${PILOT_ROOT:-data/b01_pilot}"
+  run_list="R:$CONFIG_DIR/pilot_cpu_r.yaml B:$CONFIG_DIR/pilot_cpu_b.yaml"
+fi
+
+names=(); configs=(); threads=()
+for item in $run_list; do
+  IFS=: read -r n c t extra <<< "$item"
+  if [[ -z "$n" || -z "$c" || -n "$extra" || ! "$n" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    echo "bad run '$item': expected NAME:CONFIG[:THREADS]" >&2; exit 2
+  fi
+  for seen in ${names[@]+"${names[@]}"}; do
+    [[ "$seen" == "$n" ]] && { echo "duplicate run name '$n'" >&2; exit 2; }
+  done
+  names+=("$n"); configs+=("$c"); threads+=("${t:-$THREADS}")
+done
+if [[ ${#names[@]} -eq 0 ]]; then echo "RUNS is empty" >&2; exit 2; fi
 
 if [[ "$mode" == "stop" ]]; then
-  for k in R B; do
+  for k in "${names[@]}"; do
     pidfile="$PILOT_ROOT/$k/.train.pid"
     if [[ -s "$pidfile" ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
       echo "$k: SIGUSR1 to pid $(cat "$pidfile") (checkpoints at the next safe point, at worst one L-BFGS segment, then exits 75)"
@@ -55,13 +83,12 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
-for k in R B; do
-  lower="$(echo "$k" | tr '[:upper:]' '[:lower:]')"
-  cfg="$CONFIG_DIR/pilot_cpu_$lower.yaml"
+for i in "${!names[@]}"; do
+  k="${names[$i]}"; cfg="${configs[$i]}"; th="${threads[$i]}"
   run="$PILOT_ROOT/$k"
   cmd=(caffeinate -i uv run --frozen --no-sync python run.py train --config "$cfg" --out "$run" --resume-latest)
   if [[ "$mode" == "dry" ]]; then
-    echo "$k: OMP_NUM_THREADS=$THREADS MKL_NUM_THREADS=$THREADS ${cmd[*]} > $run/train.log 2>&1"
+    echo "$k: OMP_NUM_THREADS=$th MKL_NUM_THREADS=$th ${cmd[*]} > $run/train.log 2>&1"
     continue
   fi
   mkdir -p "$run"
@@ -80,21 +107,21 @@ fi
 # Verify the environment matches the lock (no re-locking); a no-op when already synced.
 uv sync --locked
 
-for k in R B; do
-  lower="$(echo "$k" | tr '[:upper:]' '[:lower:]')"
+for i in "${!names[@]}"; do
+  k="${names[$i]}"; th="${threads[$i]}"
   run="$PILOT_ROOT/$k"
-  OMP_NUM_THREADS="$THREADS" MKL_NUM_THREADS="$THREADS" nohup \
+  OMP_NUM_THREADS="$th" MKL_NUM_THREADS="$th" nohup \
     caffeinate -i uv run --frozen --no-sync python run.py train \
-      --config "$CONFIG_DIR/pilot_cpu_$lower.yaml" --out "$run" --resume-latest \
+      --config "${configs[$i]}" --out "$run" --resume-latest \
     >> "$run/train.log" 2>&1 < /dev/null &
   echo "$k: launcher pid $! (log $run/train.log)"
   disown
 done
 
 cat <<MSG
-Started R and B at $THREADS threads each. The training process pid is written to
-$PILOT_ROOT/{R,B}/.train.pid once it is up.
-Stop cleanly:  scripts/pilot_mac.sh --stop   (SIGUSR1: checkpoint, exit 75)
+Started ${names[*]} (threads per run: ${threads[*]}). Each training process pid is written to
+$PILOT_ROOT/<name>/.train.pid once it is up.
+Stop cleanly:  scripts/pilot_mac.sh --stop   (SIGUSR1: checkpoint, exit 75; same RUNS/PILOT_ROOT)
 Resume:        scripts/pilot_mac.sh          (same command)
-Progress:      tail -f $PILOT_ROOT/R/train.log $PILOT_ROOT/B/train.log
+Progress:      tail -f $PILOT_ROOT/<name>/train.log
 MSG

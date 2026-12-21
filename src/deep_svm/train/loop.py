@@ -74,7 +74,7 @@ import torch
 
 from deep_svm import provenance
 from deep_svm.config import BatchSizes, TrainConfig
-from deep_svm.model import DeepONet, DeepONetConfig
+from deep_svm.model import DeepONet
 from deep_svm.pde import Points, evaluate_loss, residual
 from deep_svm.sampling import sample_points
 from deep_svm.train.checkpoint import (
@@ -235,8 +235,7 @@ def _device(cfg: TrainConfig) -> torch.device:
 
 def _build_model(cfg: TrainConfig, device: torch.device) -> DeepONet:
     torch.manual_seed(cfg.seed)
-    shape = DeepONetConfig(width=cfg.model.width, p=cfg.model.p, depth=cfg.model.depth)
-    return DeepONet(shape, torch.float64).to(device)
+    return DeepONet(cfg.model.network(), torch.float64).to(device)
 
 
 def _fresh_state(cfg: TrainConfig, device: torch.device) -> TrainState:
