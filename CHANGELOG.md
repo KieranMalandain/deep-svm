@@ -11,6 +11,11 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
+## 0.3.0rc2 · pre-release on `epic/phase-b` (2026-12-21)
+
+Fixes for the two bugs the first CUDA session (Colab A100, B06C) found. Training numerics are
+unchanged from 0.3.0rc1. Added: the Colab browser-notebook driver `scripts/colab_preflight_notebook.py`.
+
 - **Fixed.** Preflight P0 "GPU" row raised `TypeError: Board.add() got multiple values for
   argument 'name'` on every CUDA host (the GPU properties were spread into `Board.add`). They
   are now stored under one `gpu` key in `preflight.json`. Found on the first Colab A100 run.
