@@ -11,6 +11,10 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
+## 0.3.0rc3 · pre-release on `epic/phase-b` (2026-12-21)
+
+The pin for the first Phase B production runs on Colab: the unattended training driver (B09), seed 29 and 43 configs, and the docs sync (B08). Training numerics are unchanged from 0.3.0rc1.
+
 - **Tooling.** B09: `scripts/colab_train_notebook.py`, an unattended Colab training driver (Drive mount alone in cell 1, the whole
   run directory incrementally copied to Drive, sha256 verify before `google.colab.runtime.unassign()`, resume and skip from
   Drive), `scripts/fetch_colab_runs.sh` (Mac-side fetch verified against `MANIFEST.json`), seed-29/43 replicate configs

@@ -42,8 +42,8 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B06C](tasks/B06C.md) | **First CUDA session (Colab A100)** · preflight, driver and torch check, float64 timing at several chunk sizes | Merged (`44a8af8`). rc1 gave NO-GO from a deliberate VM patch and found two bugs |
 | [B07](tasks/B07.md) | **Fix the two bugs the first CUDA session found** · P0 GPU row `TypeError`, inherited `MPLBACKEND` import failure | Merged (`7712bcc`); `v0.3.0rc2` gives a clean `PREFLIGHT GO` on a Colab A100 (`72ae062`) |
 | [B08](tasks/B08.md) | **Docs and repo-state sync** before Colab production | Merged (`2d82946`) |
-| [B09](tasks/B09.md) | **Unattended Colab training driver** · Drive mount in its own cell, whole run directory copied to Drive and sha256-verified, then `runtime.unassign()`; seed 29/43 configs; Mac fetch | Ready |
-| B05 | **Seed 17, R and B, on Colab**, then evaluation on the Mac | After B09 |
+| [B09](tasks/B09.md) | **Unattended Colab training driver** · Drive mount in its own cell, whole run directory copied to Drive and sha256-verified, then `runtime.unassign()`; seed 29/43 configs; Mac fetch | Merged (`a7e0b58`); first tag with it: `v0.3.0rc3` |
+| B05 | **Seed 17, R and B, on Colab**, then evaluation on the Mac | Ready once `v0.3.0rc3` is tagged |
 | B05M | **V2 pilot evaluation** · scorecards vs the Eq. 10 pilot | After the V2 pilots finish |
 | Then | **Seeds 29 and 43**, then Gate B | After B05 |
 
