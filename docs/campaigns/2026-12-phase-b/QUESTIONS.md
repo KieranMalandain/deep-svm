@@ -69,3 +69,5 @@ by the orchestrator; `docs/findings/mac_pilot_2026-12-20.md` once B03 merges):
    option, with Eq. 10 the unchanged default.
 3. **Change the Phase B recipe** (δ-source term, at-the-money price anchoring). Not
    recommended: it breaks the controlled replication the plan asks for.
+
+**Answer (Kieran, 2026-12-21):** approve the V2 pilots. Phase B runs as planned on Bouchet. On the Mac, B04M adds the base-function option and B05M evaluates the pilots. They run on CPU in float64, because PyTorch MPS has no float64.
