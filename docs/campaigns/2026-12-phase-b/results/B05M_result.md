@@ -1,7 +1,7 @@
 STATUS: GREEN
 PROCEED: YES-WITH-CAVEATS
 BLOCKED-ON: NONE
-SUMMARY: PILOT: smooth bases close the ATM shortfall (bs 0.093 to 0.002) but trained bs is worse than its bare base off-ATM; Q-B03.
+SUMMARY: PILOT: smooth bases close the ATM shortfall, but trained bs is worse than its bare base off-ATM.
 
 <!--
 The four lines above are MACHINE-READ by the next agent. Keep them as the first
