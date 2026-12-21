@@ -11,6 +11,13 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
+- **Fixed.** Preflight P0 "GPU" row raised `TypeError: Board.add() got multiple values for
+  argument 'name'` on every CUDA host (the GPU properties were spread into `Board.add`). They
+  are now stored under one `gpu` key in `preflight.json`. Found on the first Colab A100 run.
+- **Fixed.** `run.py` failed at import under `MPLBACKEND=module://matplotlib_inline.backend_inline`
+  (inherited on Colab/Jupyter, `matplotlib_inline` not installed). `plotting.py` now imports
+  matplotlib lazily and drops an unusable `module://` backend first.
+
 ## 0.3.0rc1 · pre-release on `epic/phase-b` (2026-12-21)
 
 A deployment pin for the first CUDA session (Colab A100) and the V2 pilots, cut before
