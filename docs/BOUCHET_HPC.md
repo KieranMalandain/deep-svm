@@ -1,6 +1,12 @@
-# Running on Yale Bouchet (Slurm + uv): a read-only, pinned deploy
+# GPU runbook: Colab A100 and Yale Bouchet (Slurm + uv), a read-only, pinned deploy
 
-**Status: written on a laptop, never run on Bouchet.** Everything in `<ANGLE_BRACKETS>` is a site
+**Filename.** This file keeps the name `BOUCHET_HPC.md` so existing links do not break. It is the GPU
+runbook for both platforms. **Phase B production runs on a Colab A100** (section 10): Bouchet is
+unreachable, so sections 1 to 9 (Slurm, `sbatch`, `rsync`) apply only if Bouchet becomes reachable.
+The rules in section 0, the preflight (section 4), `checkpoint-diff` (section 6) and the scoring
+notes (sections 8 and 9) apply to both.
+
+**Status of the Bouchet sections: written on a laptop, never run on Bouchet.** Everything in `<ANGLE_BRACKETS>` is a site
 fact nobody on this project has verified (host, account, partition, GPU type, paths, quotas,
 purge policy). Fill them in from the YCRC documentation or the cluster itself, once, and replace
 the placeholder here with the checked value and the date. Do not guess a value because it looks
@@ -23,8 +29,8 @@ to fix. What was and was not verified before that, on the Mac, is in
 | Step | Where | Needs |
 | --- | --- | --- |
 | Tests, smoke run, label building | laptop (macOS arm64) | `uv sync --locked`, `data/` |
-| **Training (Phase B)** | Bouchet GPU node | the pinned copy only: points come from the seeded samplers, **no data files** |
-| Scoring a checkpoint (`run.py eval`) | Bouchet (labels copied, section 8) or the laptop | `data/a02_labels` + `data/p03_frozen` |
+| **Training (Phase B)** | Colab A100 (section 10), or a Bouchet GPU node | the pinned copy only: points come from the seeded samplers, **no data files** |
+| Scoring a checkpoint (`run.py eval`) | the laptop (labels stay there; the Colab plan), or Bouchet (labels copied, section 8) | `data/a02_labels` + `data/p03_frozen` |
 
 ## 1. Get the code onto Bouchet (choose one)
 
@@ -291,20 +297,30 @@ small JSON that a findings document cites, never a `.pt`. Checkpoints load on an
 (`map_location` is applied), so a checkpoint can also be `rsync`ed home to be scored on the laptop;
 that is an exception to "JSON only", not the default.
 
-## 10. Colab A100 (a stand-in CUDA host, not Slurm)
+## 10. Colab A100 (the Phase B production host; not Slurm)
 
 First CUDA evidence came from here (2026-12-21, [findings](findings/colab_cuda_preflight_2026-12-21.md)). A Colab A100 is
-Linux + NVIDIA like Bouchet. **T4, L4 and G4 are not substitutes:** fp64 is about 1/64 of fp32 (the A100 is 1/1.2).
+Linux + NVIDIA like Bouchet. **T4, L4 and G4 are not substitutes:** fp64 is about 1/64 of fp32 (the A100 is 1/1.2). H100 is not
+in Kieran's entitlement.
 
-**What worked: a browser A100.** The `colab` CLI (0.8.1) cannot allocate an A100 or H100 (`POST /tun/m/assign` times out
-after ~30 s with a 503; upstream issues #273, #282, #292), although CPU and T4 allocate. So open an A100 runtime in the Colab
-web UI, and paste `scripts/colab_preflight_notebook.py` into notebook cells (comment banners mark the splits; each cell is
-safe to re-run after a disconnect; CELL 0 first). It clones the public repo at the tag, runs `uv sync --locked`, then
-`run.py preflight --device cuda --out … --run-dir-parent … --p7-budget-s 900` with `CUBLAS_WORKSPACE_CONFIG=:4096:8` and
-`MPLBACKEND=Agg` (no `--partition-max`, no `--labels`), and writes `/content/b06c_results.tar.gz` (download it from the
-Files pane or `files.download`). The preflight itself takes about 3 minutes; the whole session cost about 2.3 units.
-Upload nothing from `data/`. Slurm-only checks (signal lead, requeue) are not meaningful there.
+**Runs go through a pasted browser notebook.** The `colab` CLI (0.8.1) cannot allocate an A100 or H100 (`POST /tun/m/assign`
+times out after ~30 s with a 503; upstream issues #273, #282, #292), although CPU and T4 allocate. So open an A100 runtime in the
+Colab web UI, and paste the driver into notebook cells (comment banners mark the splits; each cell is safe to re-run after a
+disconnect; CELL 0 first). `scripts/colab_preflight_notebook.py` is the preflight driver. The training driver is task B09 (not
+yet written). It clones the public repo at a tag, runs `uv sync --locked`, then `run.py preflight --device cuda --out …
+--run-dir-parent … --p7-budget-s 900` with `CUBLAS_WORKSPACE_CONFIG=:4096:8` and `MPLBACKEND=Agg` (no `--partition-max`, no
+`--labels`), and writes `/content/b06c_results.tar.gz`. Results come back by Drive or by downloading the tarball. Upload
+nothing from `data/`: labels never leave the Mac, and evaluation (`run.py eval`) runs on the Mac. Slurm-only checks (signal
+lead, requeue) are not meaningful there; P9 (SIGUSR1) still runs.
 
-**Colab traps.** Colab sets `MPLBACKEND=module://matplotlib_inline.backend_inline`, which subprocesses inherit and which
-makes `import matplotlib` raise in our venv; set `MPLBACKEND=Agg`. A dirty clone is refused by P0 (NO-GO), by design.
-When the CLI is fixed: `colab new -s b06c --gpu A100`, then `colab ssh -s b06c -- CMD`, and always `colab stop`.
+**Pin the tag.** Production runs from a pinned tag on the epic: `v0.3.0rc2` (`636b883`) has a clean `PREFLIGHT GO` on a Colab
+A100 (driver 580.82.07, torch 2.16.0+cu132, chunk 65,536, 2026-12-21; [B06C result](campaigns/2026-12-phase-b/results/B06C_result.md)).
+The preflight driver script still names `v0.3.0rc1` in its docstring, so check the tag it clones before pasting. A dirty clone
+is refused by P0 (NO-GO), by design. The final `v0.3.0` goes on `main` at Gate B.
+
+**Cost.** A full R or B run is about 36 min and about 5.7 compute units at 1.10 closures per L-BFGS iteration (at 6.2 it would
+be about 2.8 h and 26 units). The whole preflight session cost 2.3 units. Kieran's balance refills by 200 a month, up to 600.
+
+**Colab traps.** Colab sets `MPLBACKEND=module://matplotlib_inline.backend_inline`, which subprocesses inherit; B07 made
+`plotting.py` tolerate it, and the driver still sets `MPLBACKEND=Agg`. When the CLI is fixed: `colab new -s b06c --gpu A100`,
+then `colab ssh -s b06c -- CMD`, and always `colab stop`.

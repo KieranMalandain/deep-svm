@@ -157,7 +157,7 @@ Status is GREEN; these are limits of the evidence, not open DoD items.
 - Add row: **Model and physics** — "A03 adds `torch==2.16.0` and `matplotlib` (one portable lock:
   macOS arm64 CPU/MPS, Linux x86_64 CUDA 13 wheels), the Eq. 10 DeepONet, the physical operator
   and loss, and strict-Feller R/B samplers. Gate A analytic and A1 jump tests pass on random
-  weights." Evidence: [Physics gate](findings/physics_gate_2026-12-19.md).
+  weights." Evidence: [Physics gate](../../../findings/physics_gate_2026-12-19.md).
 - Open: "Check Bouchet driver supports CUDA 13 before A04 Slurm runbook. Repeat the A1 jump test
   on trained weights. Measure CI install time with torch."
 

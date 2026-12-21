@@ -1,16 +1,21 @@
-# Project state · 20 December 2026
+# Project state · 21 December 2026
 
 ## Next action
 
-**Gate A is cleared.** A01–A04 are merged on `epic/phase-a` with `PROCEED: YES`
-(A02 `YES-WITH-CAVEATS`). Kieran reviews the epic-to-`main` PR. **A06** (on its task branch,
-awaiting orchestrator review) makes the first Bouchet session one command and implements the
-answered `Q-A03` convention. Bouchet itself is unreachable for several days (VPN re-verification).
-When it is back, follow [the runbook](BOUCHET_HPC.md): put one tagged copy on Bouchet (deploy-key
-clone or `git archive`, Kieran's choice), `uv sync --locked` once on the login node, then
-`run.py preflight` on a typed GPU node. Its last line is `PREFLIGHT GO chunk_size=… gpu=…
-forecast_R=… forecast_B=… recommended_time=…` or `PREFLIGHT NO-GO: …`; submit R and B together
-only on GO.
+**Phase A is closed (Gate A, `v0.2.0`, PR #6 merged to `main`). Phase B is open on `epic/phase-b`.**
+Merged there: B01–B04M (Mac pilots and the V2 base-function option), B06C (first CUDA session)
+and B07 (its two fixes). **B08** (this docs sync) is on its task branch.
+
+Phase B production runs on a **Colab A100** from a pinned tag, not on Bouchet (still unreachable).
+`v0.3.0rc2` gave a clean `PREFLIGHT GO` there (driver 580.82, torch 2.16.0+cu132, chunk 65,536;
+a full R or B run is about 36 min and about 5.7 compute units). Next: **B09**, a Colab training
+driver (browser notebook, results back by Drive or tarball), then **B05** (seed 17, R and B, on
+Colab, evaluated on the Mac), **B05M** (V2 pilot evaluation) and seeds 29 and 43 before Gate B.
+Labels never leave the Mac. Four V2 pilots run on the Mac (launched 2026-12-21 11:47, outputs in
+`~/deep-svm-runs/b04m_pilot/`, outside iCloud). Open questions: **Q-B01** (gates, floors, Fig. 3
+slice; defaults apply). **Q-B02** is answered (V2 pilots approved). See the
+[Phase B plan](campaigns/2026-12-phase-b/README.md), and [the GPU runbook](BOUCHET_HPC.md) for
+both platforms (filename kept so links do not break).
 
 | Item | State | Evidence |
 | --- | --- | --- |
@@ -22,10 +27,10 @@ only on GO.
 | Frozen evaluation suites | Validation and sealed test arrays (`256×16×101` headline, `256×16×109` dense-strike) plus 20 diagnostic arrays frozen and deterministically verified with zero overlap. Sealed outcomes remain closed. | [Evaluation findings](findings/evaluation_2026-12-18.md) |
 | Model and physics | A03 adds `torch==2.16.0` and `matplotlib` in one portable lock (macOS arm64 CPU/MPS, Linux x86_64 CUDA 13 wheels), the Eq. 10 DeepONet, the physical operator and loss, and strict-Feller R/B samplers. Gate A analytic and A1 jump tests pass on random weights. | [Physics gate](findings/physics_gate_2026-12-19.md) |
 | Bulk validation labels | A02 labels 865,541 keys (headline 413,696, dense strike 446,464, diagnostics 5,381) with Fourier + QuantLib under one uniform rule: reconciled, zero failures, SHA-256 manifest `d2af7b87…` of 213 files, engine `bece31df…`. Short-maturity Delta/KΓ and strict-Feller outputs stay `unresolved` (Q-A01: keep gates). `u` at τ ≤ 0.05 carries P02's confirm-short floor. 898-point PDE audit published in separate `audit_*` columns. Labels live in ignored `data/a02_labels/`; check with `run.py label-verify`. | [Validation labels](findings/validation_labels_2026-12-19.md), [summary](campaigns/2026-12-phase-a/results/A02_summary.json) |
-| CUDA hardening and preflight | A06: SIGUSR1 safe-point stop (exit 75) and Slurm requeue, per-process provenance sessions (commit, lock, CUDA stack, GPU, Slurm) incl. `git archive` deploys, dirty-tree guard for `baseline_*`, deterministic CUDA required, OOM record (exit 3), RAR selection hashes, section-aware `checkpoint-diff --mode`, read-only pinned deploy runbook, `run.py preflight` (P0–P10). Everything built and tested on the Mac (CPU, some on MPS and mocks); **nothing has run on CUDA**. Mac dry run ends `PREFLIGHT MAC-DRY-RUN`. | [Mac verification](findings/preflight_mac_2026-12-20.md), [A06 result](campaigns/2026-12-phase-a/results/A06_result.md) |
+| CUDA hardening and preflight | A06: SIGUSR1 safe-point stop (exit 75) and Slurm requeue, per-process provenance sessions (commit, lock, CUDA stack, GPU, Slurm) incl. `git archive` deploys, dirty-tree guard for `baseline_*`, deterministic CUDA required, OOM record (exit 3), RAR selection hashes, section-aware `checkpoint-diff --mode`, read-only pinned deploy runbook, `run.py preflight` (P0–P10). Everything built and tested on the Mac (CPU, some on MPS and mocks); first run on CUDA was B06C (Colab A100, `v0.3.0rc2`: clean `PREFLIGHT GO`); Bouchet itself is untested. Mac dry run ends `PREFLIGHT MAC-DRY-RUN`. | [Mac verification](findings/preflight_mac_2026-12-20.md), [Colab A100 run](findings/colab_cuda_preflight_2026-12-21.md), [A06 result](campaigns/2026-12-phase-a/results/A06_result.md) |
 | Scoring Delta at x = 0 | `Q-A03` answered and implemented in A06: model Delta at x = 0 is the midpoint of its one-sided limits, every Delta slice is also reported `_excl_x0`; KΓ and price unchanged. Scorecards written before A06 charged x = 0 rows the left limit (about ½ error) and are not comparable on slices containing x = 0. | [Mac verification §1](findings/preflight_mac_2026-12-20.md) |
-| Phase A (Gate A) | **Cleared.** A01–A04 merged; epic PR to `main` awaits Kieran. | [Phase A](campaigns/2026-12-phase-a/README.md) |
-| Training and compute | A04: restartable Adam on plan §3 minibatches (2,048/512/512) + RAR + whole-pool frozen L-BFGS (5,000 iterations, tolerance stops off) in `src/deep_svm/train/`, with `run.py train/eval/jump-check/checkpoint-diff`. Baselines R and B differ only in the x warp; seed 17 with every stream derived from the run seed. The Gate A smoke run resumes bit-identically from every checkpoint kind (CPU, one machine); the A1 unit Delta jump holds on smoke-trained weights; the untrained smoke model scored both validation grids against A02 labels (plumbing only). Full plan size on CPU: 0.19 s per Adam update, 11.2 s per L-BFGS closure, so about 18–97 h per CPU run. GPU forecast (inference): 0.5–5 h at chunk 32,768, 3–32 h at chunk 2,048. Laptop for dev and smoke; Yale Bouchet HPC (Lu Group, Linux GPU) for Phase B+. Slurm template and runbook untested on Bouchet. | [Smoke run](findings/smoke_run_2026-12-19.md), [Bouchet runbook](BOUCHET_HPC.md) |
+| Phase A (Gate A) | **Closed.** A01–A04 and A06 merged; epic PR #6 merged to `main` (`4db0b16`), tagged `v0.2.0`. | [Phase A](campaigns/2026-12-phase-a/README.md) |
+| Training and compute | A04: restartable Adam on plan §3 minibatches (2,048/512/512) + RAR + whole-pool frozen L-BFGS (5,000 iterations, tolerance stops off) in `src/deep_svm/train/`, with `run.py train/eval/jump-check/checkpoint-diff`. Baselines R and B differ only in the x warp; seed 17 with every stream derived from the run seed. The Gate A smoke run resumes bit-identically from every checkpoint kind (CPU, one machine); the A1 unit Delta jump holds on smoke-trained weights; the untrained smoke model scored both validation grids against A02 labels (plumbing only). Full plan size on CPU: 0.19 s per Adam update, 11.2 s per L-BFGS closure, so about 18–97 h per CPU run. GPU forecast (inference): 0.5–5 h at chunk 32,768, 3–32 h at chunk 2,048. Measured on the A100 (B06C): 0.302 s per closure at chunk 65,536, so about 36 min per run. Laptop for dev, smoke and pilots; Colab A100 for Phase B production; Yale Bouchet HPC (Lu Group, Linux GPU) remains an option once reachable. Slurm template and runbook untested on Bouchet. | [Smoke run](findings/smoke_run_2026-12-19.md), [Bouchet runbook](BOUCHET_HPC.md) |
 
 ## Local import failure
 
@@ -37,15 +42,15 @@ A clean clone worked. [Setup](SETUP.md) gives an isolated uv fallback.
 
 ## Open
 
+- `Q-B01` (open): what B02's evidence means for the Q-A01 gates, the Q-A02 floors and the Figure 3 slice. Proposed defaults apply: keep both gates, leave floors until Phase D, add the inferred Fig. 3 states as an INFERRED diagnostic slice.
 - `Q-A02`: revisit the Q-02 floors (audited floors reach 3.7×/2.4×/1.5× for u/Delta/KΓ) before Phase D. KΓ near the strike is not fully explained as PDE error.
-- Bouchet (VPN re-verification pending): `run.py preflight` settles driver >= 580 (lock installs
-  CUDA 13 torch; if it fails, review C1's cu126 contingency is a decision, not a workaround), GPU
-  model, flock support, the single `chunk_size` for R and B, the long L-BFGS segment cost (Mac range
-  1.1–6.2 closures per iteration) and whether one 250-iteration segment fits the 600 s signal lead.
-  Then run the plan's plateau check in Phase B. Choose Option A or B of the deploy runbook.
-- `A05` done as B02 (on its task branch): stretched-grid PDE converges to the Fourier label at all 99 stress points (label error ≲ 1e−6 Delta, ≲ 6e−4 KΓ where measured; PDE error dominates), and all three Figure 3 columns fit with Gamma calibrated per column (ν≈0.042, τ≈0.49, K=1 shared, INFERRED). [Findings](findings/historical_and_stress_2026-12-20.md).
-- `B03` Mac pilot evaluation (PILOT: seed 17, CPU, L-BFGS cut at 500 of 5,000, on its task branch): final headline scorecards regenerate exactly, A1 holds on trained weights, R and B differ by under 5% on every slice, but ATM price keeps only about a tenth of the label's time value and near-strike Delta is wrong across the whole |x| ≤ 0.05 band. That is STRUCTURAL: the pointwise residual omits the payoff's δ source, so the smooth c_b is a zero-loss solution and the full Eq. 10 run is expected to reproduce it (plan line 171, remedy V2-B). Measured 1.08 closures per iteration and 16.4 s per closure give about 26 h per full Mac run. [Findings](findings/mac_pilot_2026-12-20.md).
-- `B06C` (GREEN): first CUDA run, Colab A100, driver 580.82, torch 2.16.0+cu132: **PREFLIGHT GO from a clean `v0.3.0rc2` clone**. The rc1 run found two preflight/Colab bugs, fixed in B07; a full run is about 36 min (0.302 s/closure at chunk 65,536, 1.10 closures/iteration), about 5.7 Colab units. [Findings](findings/colab_cuda_preflight_2026-12-21.md).
+- Bouchet (VPN re-verification pending): its GPU driver is unknown. `run.py preflight` there settles driver >= 580 (the lock installs CUDA 13 torch; Colab's 580.82 works, which resolves review C1 for Colab only), GPU model, flock support, the single `chunk_size`, the L-BFGS segment cost and whether one 250-iteration segment fits the 600 s signal lead. Choose Option A or B of the deploy runbook if Bouchet is used.
+- Colab: the `colab` CLI cannot allocate an A100 (upstream issues #292, #282, #273), so runs use a pasted browser notebook. Labels never leave the Mac, so P10 does not run on Colab and checkpoints are scored on the Mac.
+- `B02` (merged, `a0f158d`): stretched-grid PDE converges to the Fourier label at all 99 stress points (label error ≲ 1e−6 Delta, ≲ 6e−4 KΓ where measured; PDE error dominates), and all three Figure 3 columns fit with Gamma calibrated per column (ν≈0.042, τ≈0.49, K=1 shared, INFERRED). [Findings](findings/historical_and_stress_2026-12-20.md).
+- `B03` (merged, `518cd78`): Mac pilot evaluation (PILOT: seed 17, CPU, L-BFGS cut at 500 of 5,000): final headline scorecards regenerate exactly, A1 holds on trained weights, R and B differ by under 5% on every slice, but ATM price keeps only about a tenth of the label's time value and near-strike Delta is wrong across the whole |x| ≤ 0.05 band. That is STRUCTURAL: the pointwise residual omits the payoff's δ source, so the smooth c_b is a zero-loss solution and the full Eq. 10 run is expected to reproduce it (plan line 171, remedy V2-B). Measured 1.08 closures per iteration and 16.4 s per closure give about 26 h per full Mac run. [Findings](findings/mac_pilot_2026-12-20.md).
+- `B04M` (merged, `297b0ee`): `model.base` (`eq10` default, `payoff_signed`, `smooth_payoff` with `model.epsilon`, `black_scholes`) and the `RUNS` launcher. Four PILOT runs are in progress on the Mac; B05M will score them.
+- `B06C` (merged, `44a8af8`) and `B07` (merged, `7712bcc`): first CUDA run, Colab A100, driver 580.82, torch 2.16.0+cu132. The rc1 run found two bugs (preflight GPU row `TypeError`, inherited `MPLBACKEND`), fixed in B07; **`PREFLIGHT GO` from a clean `v0.3.0rc2` clone**. A full run is about 36 min (0.302 s/closure at chunk 65,536, 1.10 closures/iteration), about 5.7 Colab units. [Findings](findings/colab_cuda_preflight_2026-12-21.md).
+- Repo location: the checkout sits under `~/Documents`, which syncs to iCloud, so pilot outputs go to `~/deep-svm-runs/`. Kieran plans to move the repo out of `~/Documents` later.
 - Keep `sealed_inputs` closed to model selection until Phase D.
 - Keep Phase 0 manifests at the recorded paths for probe replay and frozen
   validation loading. Migrate both consumers before archiving the campaign.

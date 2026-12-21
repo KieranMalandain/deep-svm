@@ -11,6 +11,12 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
+- **Docs.** B08: documentation synced to git before the Colab production runs. Phase B production
+  is on a Colab A100 from a pinned tag (Bouchet stays an option); `docs/BOUCHET_HPC.md` is now the
+  GPU runbook for both; the Phase B task table, `PROJECT_STATE.md`, Q-B02's answer, `CLI.md`
+  (`model.base`/`model.epsilon`, `pilot_mac.sh` `RUNS`/`OUT_ROOT`, preflight off Slurm) and
+  `AGENTS.md` (Phase B branches, pre-release tags) are current. No code change.
+
 ## 0.3.0rc2 · pre-release on `epic/phase-b` (2026-12-21)
 
 Fixes for the two bugs the first CUDA session (Colab A100, B06C) found. Training numerics are

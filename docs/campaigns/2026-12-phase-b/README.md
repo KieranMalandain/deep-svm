@@ -11,21 +11,43 @@ task branches are `phase-b/<TASK_ID>-<slug>`, and results go in `results/` here.
 Background: research plan §3 Phase B and Gate B, `docs/findings/`, and the Phase A
 results in `../2026-12-phase-a/results/`.
 
-**Compute.** Bouchet is unreachable until Yale re-verifies VPN access, and its
-NVIDIA driver version is unknown (torch 2.16.0 needs ≥ 580). Until then, work that
-the Mac can do runs here, on CPU in float64. Mac results are **pilot** results:
-label them so, and never present them as the Phase B baseline.
+**Compute.** Production runs on a Colab A100 from a pinned tag, not on Bouchet. Bouchet is
+still unreachable (Yale VPN re-verification) and its NVIDIA driver is unknown (torch 2.16.0
+needs ≥ 580), so it stays a documented option, not the plan. The first CUDA session
+(B06C, driver 580.82, torch 2.16.0+cu132) ended in a clean `PREFLIGHT GO` from `v0.3.0rc2`. One
+full run (R or B) is about 36 min and about 5.7 compute units at 1.10 closures per
+L-BFGS iteration (budget 6–7). Kieran's balance refills by 200 a month, up to 600. The `colab`
+CLI cannot allocate an A100 (google-colab-cli issues #292, #282, #273) and H100 has no
+entitlement, so runs go through a browser notebook that Kieran pastes
+(`scripts/colab_preflight_notebook.py` for the preflight, B09 for training), and results come
+back through Drive or a tarball. Labels never leave the Mac, and evaluation runs on the Mac.
+[`docs/BOUCHET_HPC.md`](../../BOUCHET_HPC.md) is the GPU runbook for both platforms.
 
-| Task | Deliverable | Dependency |
+Work the Mac can do runs here, on CPU in float64. Mac results are **pilot** results: label
+them so, and never present them as the Phase B baseline. Pilot outputs go to `~/deep-svm-runs/`,
+outside the iCloud-synced `~/Documents`.
+
+**Tags.** `v0.3.0rc1` (`15e9e2b`) and `v0.3.0rc2` (`636b883`) are pre-release pins on this epic,
+tagged by Kieran (build guide §16.5, step 4). `v0.3.0` is tagged on `main` at Gate B. Production
+runs cite the tag they ran from.
+
+Status comes from git: merge SHAs below are from `git log --merges` on this epic.
+
+| Task | Deliverable | Status |
 | --- | --- | --- |
-| [B01](tasks/B01.md) | **Mac CPU pilot setup** · pilot R/B configs (full Phase B recipe, L-BFGS cut to 500 iterations) and a detached Mac launch script | Ready |
-| [B02](tasks/B02.md) | **Stress PDE and Fig. 3** · run Phase A's optional A05 on this epic | Ready, parallel with B01 |
+| [B01](tasks/B01.md) | **Mac CPU pilot setup** · pilot R/B configs (full Phase B recipe, L-BFGS cut to 500 iterations) and a detached Mac launch script | Merged (`fe2638c`) |
+| [B02](tasks/B02.md) | **Stress PDE and Fig. 3** · Phase A's optional A05, run on this epic | Merged (`a0f158d`) |
 | [B03](tasks/B03.md) | **Mac pilot evaluation** · scorecards, A1 on trained weights, dense-strike Delta, paired R vs B, measured L-BFGS cost | Merged (`518cd78`) |
-| [B04M](tasks/B04M.md) | **V2 base functions (Mac PILOT)** · `model.base` option (control, V2-A ε 0.1/0.3, V2-B) and launcher; Q-B02 | Merged (`297b0ee`); pilots launched 2026-12-21 11:47 to `~/deep-svm-runs/b04m_pilot/` (outside iCloud) |
+| [B04M](tasks/B04M.md) | **V2 base functions (Mac PILOT)** · `model.base` option (control, V2-A ε 0.1/0.3, V2-B) and launcher; Q-B02 | Merged (`297b0ee`). Four pilots launched 2026-12-21 11:47 to `~/deep-svm-runs/b04m_pilot/` and still running |
+| [B06C](tasks/B06C.md) | **First CUDA session (Colab A100)** · preflight, driver and torch check, float64 timing at several chunk sizes | Merged (`44a8af8`). rc1 gave NO-GO from a deliberate VM patch and found two bugs |
+| [B07](tasks/B07.md) | **Fix the two bugs the first CUDA session found** · P0 GPU row `TypeError`, inherited `MPLBACKEND` import failure | Merged (`7712bcc`); `v0.3.0rc2` gives a clean `PREFLIGHT GO` on a Colab A100 (`72ae062`) |
+| [B08](tasks/B08.md) | **Docs and repo-state sync** before Colab production | On `phase-b/B08-docs-sync`, awaiting review |
+| B09 | **Colab training driver** · browser-notebook cells that train R and B from a pinned tag and return results by Drive or tarball | Not yet specified |
+| B05 | **Seed 17, R and B, on Colab**, then evaluation on the Mac | After B09 |
 | B05M | **V2 pilot evaluation** · scorecards vs the Eq. 10 pilot | After the V2 pilots finish |
-| [B06C](tasks/B06C.md) | **First CUDA session (Colab A100)** · preflight from `v0.3.0rc1`, driver/torch check, float64 timing at 3 chunk sizes; ≤ 30 compute units | Ready |
-| [B08](tasks/B08.md) | **Docs and repo-state sync** before Colab production | Ready |
-| B04 | **Bouchet bring-up** · preflight GO, chunk size, measured forecast | Bouchet access and driver |
-| B05+ | **Seed 17, then 29 and 43, full R and B on Bouchet**; Gate B | B04 GO |
+| Then | **Seeds 29 and 43**, then Gate B | After B05 |
+
+The earlier B04 (Bouchet bring-up) and B05+ (Bouchet production) rows are replaced by the Colab
+plan above. Bouchet bring-up can be revived if access returns: its steps are in the runbook.
 
 Never open, price, inspect or regenerate `sealed_inputs`.

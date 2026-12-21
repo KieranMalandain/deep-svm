@@ -72,6 +72,13 @@ Open the folder in VS Code and accept the recommended extensions
 (`.vscode/extensions.json`). Ruff formats on save; pyrefly reports types inline.
 If VS Code picks the wrong interpreter, choose the one inside `.venv/`.
 
+## Where to put the repo and run outputs
+
+The maintainer's checkout sits under `~/Documents`, which syncs to iCloud. Long runs write to
+`~/deep-svm-runs/` (outside iCloud) via `OUT_ROOT` (see [CLI](CLI.md)). The checkout is planned to move out
+of `~/Documents` later. GPU runs (Colab A100, Bouchet) do not use a local checkout: see
+[the GPU runbook](BOUCHET_HPC.md).
+
 ## Maintenance
 
 ```bash

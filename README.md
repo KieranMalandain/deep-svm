@@ -5,10 +5,12 @@ and recover its Delta and Gamma near the strike? The original DeepSVM paper
 showed similar-looking price curves alongside visibly different sensitivities.
 This project rebuilds that experiment from the surviving paper and figures.
 
-**Phase A · Build the reference and evaluation package.** The repository
-can price European calls and evaluate predictions against independently
-qualified reference values. The included nine-case reference command produces
-diagnostics. Gate A training and bulk validation labeling are separate steps.
+**Phase B · Controlled R vs B baseline comparison (in progress).** Gate A is cleared (`v0.2.0`):
+the repository prices European calls, holds independently qualified validation labels, and trains
+and scores the Eq. 10 model. Phase B trains the R and B baselines. Production runs on a Colab A100
+from a pinned pre-release tag (`v0.3.0rc2` gave a clean preflight GO), while pilots run on the Mac.
+See the [project state](docs/PROJECT_STATE.md) and the [Phase B plan](docs/campaigns/2026-12-phase-b/README.md).
+The included nine-case reference command still works with no GPU or data.
 
 ## Research order
 
@@ -51,5 +53,7 @@ or local PDFs are needed. See the [setup](docs/SETUP.md) and [CLI](docs/CLI.md).
   config/, the importable package in src/deep_svm/, tests/, executable scripts/
   and local data/. The original archive in docs/original-paper/ stays local.
 - Contributors start with [AGENTS.md](AGENTS.md) and the
-  [build guide](docs/REPO_BUILD_GUIDE.md). Branch from epic/phase-a using
-  phase-a/&lt;task-id&gt;-&lt;slug&gt;. Open a PR back to the epic for human review.
+  [build guide](docs/REPO_BUILD_GUIDE.md). Phase B task
+  branches are phase-b/&lt;task-id&gt;-&lt;slug&gt;, cut from epic/phase-b; push and stop, the orchestrator
+  merges into the epic and Kieran merges the epic into main.
+- [GPU runbook](docs/BOUCHET_HPC.md) covers a Colab A100 and Yale Bouchet; the filename is historical.
