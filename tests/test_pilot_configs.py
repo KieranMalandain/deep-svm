@@ -58,6 +58,37 @@ def test_baseline_fingerprints_are_unchanged():
     assert config_fingerprint(train_config(Path("config/baseline_b.yaml"))).startswith("cf57ec5b")
 
 
+PILOT_R_FP, PILOT_B_FP = "c370d164", "d2d7c532"
+V2 = {
+    "ctl": ("payoff_signed", None),
+    "a010": ("smooth_payoff", 0.10),
+    "a030": ("smooth_payoff", 0.30),
+    "bs": ("black_scholes", None),
+}
+
+
+def test_v2_pilots_differ_from_the_b_pilot_only_in_model_base_and_epsilon():
+    """B04M: the Eq. 10 B pilot is the comparison, so nothing else may differ."""
+    for name, (base, epsilon) in V2.items():
+        pilot, ref = _load(f"pilot_v2_{name}"), _load("pilot_cpu_b")
+        model = pilot["model"]
+        assert model.pop("base") == base and model.pop("epsilon", None) == epsilon
+        assert pilot == ref
+        cfg = train_config(Path(f"config/pilot_v2_{name}.yaml"))
+        assert (cfg.model.base, cfg.model.epsilon) == (base, epsilon)
+        assert cfg.seed == 17 and cfg.data.warp == "B" and cfg.device == "cpu"
+
+
+def test_b01_pilot_fingerprints_are_unchanged_and_v2_ones_differ():
+    """Pinned at B04M time, computed with the pre-B04M code (the default dump omits base)."""
+    pins = {"pilot_cpu_r": PILOT_R_FP, "pilot_cpu_b": PILOT_B_FP}
+    for name, pin in pins.items():
+        assert config_fingerprint(train_config(Path(f"config/{name}.yaml"))).startswith(pin)
+    fps = {config_fingerprint(train_config(Path(f"config/pilot_v2_{n}.yaml"))) for n in V2}
+    fps.add(config_fingerprint(train_config(Path("config/pilot_cpu_b.yaml"))))
+    assert len(fps) == len(V2) + 1
+
+
 # ------------------------------------------------------------------------------------ script
 
 
@@ -67,8 +98,8 @@ def _repo(tmp: Path, dirty: bool) -> tuple[Path, dict[str, str]]:
     shutil.copy(SCRIPT, repo / "scripts" / "pilot_mac.sh")
     (repo / "config").mkdir()
     (repo / ".gitignore").write_text("data/\n")  # as in the real repo: runs are not "dirt"
-    for k in "rb":
-        (repo / f"config/pilot_cpu_{k}.yaml").write_text("seed: 17\n")
+    for k in ("pilot_cpu_r", "pilot_cpu_b", *(f"pilot_v2_{n}" for n in V2)):
+        (repo / f"config/{k}.yaml").write_text("seed: 17\n")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp), "GIT_CONFIG_GLOBAL": "/dev/null"}
     for args in (
         ["init", "-q"],
@@ -165,3 +196,91 @@ def test_start_detaches_both_runs_then_stop_checkpoints_them(tmp_path: Path):
         else:
             os.kill(pid, 9)
             raise AssertionError(f"pid {pid} survived SIGUSR1")
+
+
+def test_runs_list_dry_run_names_each_run_with_its_own_threads(tmp_path: Path):
+    repo, env = _repo(tmp_path, dirty=False)
+    runs = "ctl:config/pilot_v2_ctl.yaml a010:config/pilot_v2_a010.yaml:2"
+    done = _run(repo, {**env, "RUNS": runs, "THREADS": "3"}, "--dry-run")
+    assert done.returncode == 0, done.stderr
+    assert "ctl: OMP_NUM_THREADS=3" in done.stdout and "a010: OMP_NUM_THREADS=2" in done.stdout
+    assert "--config config/pilot_v2_a010.yaml --out data/b04m_pilot/a010" in done.stdout
+    assert "b01_pilot" not in done.stdout and not (repo / "data").exists()
+
+
+def test_bad_runs_are_refused_before_anything_starts(tmp_path: Path):
+    repo, env = _repo(tmp_path, dirty=False)
+    bad = (
+        "onlyname", "a:x.yaml a:y.yaml", "a/b:x.yaml", "a:x:2:3",
+        "a:config/pilot_v2_ctl.yaml:two",  # threads not an integer
+        "a:config/pilot_v2_ctl.yaml:0",  # zero threads
+        "a:config/missing.yaml",  # config must exist
+        "a:config/*.yaml",  # no glob expansion: the literal path does not exist
+        "a;b:config/pilot_v2_ctl.yaml",  # unsafe name
+    )  # fmt: skip
+    for runs in bad:
+        done = _run(repo, {**env, "RUNS": runs})
+        assert done.returncode == 2, (runs, done.stderr)
+    assert not (tmp_path / "log.txt").exists() and not (repo / "data").exists()
+
+
+def test_runs_list_starts_each_run_in_its_own_directory_then_stop_reaches_all(tmp_path: Path):
+    repo, env = _repo(tmp_path, dirty=False)
+    runs = "ctl:config/pilot_cpu_r.yaml bs:config/pilot_cpu_b.yaml:2"
+    done = _run(repo, {**env, "RUNS": runs, "THREADS": "3"})
+    assert done.returncode == 0, done.stderr
+    pids = []
+    for k in ("ctl", "bs"):
+        pidfile = repo / f"data/b04m_pilot/{k}/.train.pid"
+        for _ in range(100):
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            time.sleep(0.1)
+        pids.append(int(pidfile.read_text()))
+    log = (tmp_path / "log.txt").read_text()
+    assert "OMP=3 MKL=3" in log and "OMP=2 MKL=2" in log and log.count("caffeinate -i") == 2
+    assert not (repo / "data/b01_pilot").exists()
+    stop = _run(repo, {**env, "RUNS": runs}, "--stop")
+    assert stop.returncode == 0 and stop.stdout.count("SIGUSR1 to pid") == 2
+    for pid in pids:
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(pid, 9)
+            raise AssertionError(f"pid {pid} survived SIGUSR1")
+
+
+def test_out_root_moves_every_run_and_stop_uses_the_same_path(tmp_path: Path):
+    repo, env = _repo(tmp_path, dirty=False)
+    out = tmp_path / "elsewhere"
+    default = _run(repo, {**env, "OUT_ROOT": str(out)}, "--dry-run")
+    assert default.returncode == 0, default.stderr
+    for k in "RB":
+        assert f"--out {out}/{k} " in default.stdout
+    runs = {**env, "OUT_ROOT": str(out), "RUNS": "ctl:config/pilot_v2_ctl.yaml"}
+    done = _run(repo, runs, "--dry-run")
+    assert f"--out {out}/ctl " in done.stdout and "data/b04m_pilot" not in done.stdout
+    # real start, then --stop with the same OUT_ROOT reaches the pid file there
+    started = _run(repo, {**runs, "THREADS": "1"})
+    assert started.returncode == 0, started.stderr
+    pidfile = out / "ctl/.train.pid"
+    for _ in range(100):
+        if pidfile.exists() and pidfile.read_text().strip():
+            break
+        time.sleep(0.1)
+    pid = int(pidfile.read_text())
+    stop = _run(repo, runs, "--stop")
+    assert "ctl: SIGUSR1" in stop.stdout and not (repo / "data").exists()
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(pid, 9)
+        raise AssertionError("survived SIGUSR1")

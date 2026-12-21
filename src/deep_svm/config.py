@@ -4,11 +4,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
+from deep_svm.model import DeepONetConfig
 from deep_svm.reference import FourierSettings, Point
 from deep_svm.schema import public_path
 
@@ -159,9 +168,40 @@ def label_config(target: str = "local", root: Path = ROOT) -> LabelRun:
 
 
 class ModelSettings(SettingsModel):
+    """Architecture plus (B04M) the base function of the price ansatz.
+
+    ``base`` and ``epsilon`` are left OUT of the canonical dump while they hold their defaults
+    (``eq10``, no epsilon). The config fingerprint hashes that dump, so every config and
+    checkpoint written before B04M keeps its fingerprint and still resumes; a non-default base
+    changes the fingerprint, so a run can never resume under another base.
+    """
+
     width: int = Field(ge=1)
     p: int = Field(ge=1)
     depth: int = Field(ge=1)
+    base: Literal["eq10", "payoff_signed", "smooth_payoff", "black_scholes"] = "eq10"
+    epsilon: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def epsilon_matches_base(self) -> ModelSettings:
+        if self.base == "smooth_payoff" and self.epsilon is None:
+            raise ValueError("model.base 'smooth_payoff' needs model.epsilon > 0")
+        if self.base != "smooth_payoff" and self.epsilon is not None:
+            raise ValueError(f"model.epsilon is only for base 'smooth_payoff', not {self.base!r}")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_defaults(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        out = handler(self)
+        if self.base == "eq10":
+            out.pop("base", None)
+        if self.epsilon is None:
+            out.pop("epsilon", None)
+        return out
+
+    def network(self) -> DeepONetConfig:
+        """The model-side config (the one place settings become a DeepONetConfig)."""
+        return DeepONetConfig(self.width, self.p, self.depth, self.base, self.epsilon)
 
 
 class DataSettings(SettingsModel):

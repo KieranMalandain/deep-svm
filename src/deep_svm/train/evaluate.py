@@ -42,7 +42,6 @@ from deep_svm.model import (
     TRUNK_HIGH,
     TRUNK_LOW,
     DeepONet,
-    DeepONetConfig,
 )
 from deep_svm.pde import derivatives, greeks
 from deep_svm.schema import OUTPUTS
@@ -60,7 +59,7 @@ def model_from_checkpoint(path: Path, device: str = "cpu") -> tuple[DeepONet, di
     """Rebuild the model a checkpoint was trained with. Returns it with the raw payload."""
     payload = load_checkpoint(path, device)
     cfg = TrainConfig.model_validate(payload["config"])
-    model = DeepONet(DeepONetConfig(cfg.model.width, cfg.model.p, cfg.model.depth), F64)
+    model = DeepONet(cfg.model.network(), F64)
     model.load_state_dict(payload["model"])
     return model.to(device).eval(), payload
 
@@ -75,6 +74,13 @@ def delta_one_sided_limits(
     expm1(x) for x > 0. Neither side consults ``model.payoff`` or its ``>`` tie-break, so the
     limits are right whichever way the tie at x = 0 is broken. Away from x = 0 the two agree.
     """
+
+    if not model.kinked:
+        # Smooth bases (B04M): u is smooth at x = 0 for tau > 0, so the one-sided limits are
+        # the pointwise value and the midpoint convention changes nothing.
+        d = derivatives(model, branch, trunk, create_graph=False)
+        delta = torch.exp(-trunk[..., 0]) * d.u_x
+        return delta, delta
 
     def side(payoff: Callable[[torch.Tensor], torch.Tensor]) -> torch.Tensor:
         def u_fn(b: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
@@ -258,7 +264,13 @@ def unit_delta_jump(
     2 eps (1.05 max|S'| over 9 points in [-eps, eps]) + 1e-12 that ``tests/test_pde.py`` asserts,
     S being the smooth part of Delta; ``max_ratio`` = max over rows of err / tolerance (a value
     <= 1 passes); ``max_slope`` = max |S'| seen (0.03 for A03's random weights).
+
+    For the smooth B04M bases the whole of u is smooth for tau > 0, so S is the full Delta and
+    the expected jump is 0, not 1; ``max_err`` is then max |J| (how far from continuous).
     """
+    kinked = model.kinked
+    target = 1.0 if kinked else 0.0
+    smooth_part = model.correction if kinked else model
     device = next(model.parameters()).device
     branch, trunk = branch.to(device), trunk.to(device)  # the rows are drawn on CPU (jump_rows)
     rows = []
@@ -270,11 +282,11 @@ def unit_delta_jump(
         slopes = []
         for g in grid:
             t = _at(trunk, g)
-            d = derivatives(model.correction, branch, t, create_graph=False)
+            d = derivatives(smooth_part, branch, t, create_graph=False)
             slopes.append((torch.exp(-t[:, 0]) * (d.u_xx - d.u_x)).abs())
         slope = torch.stack(slopes).max(dim=0).values
         tolerance = 2 * eps * 1.05 * slope + 1e-12
-        err = (jump - 1.0).abs()
+        err = (jump - target).abs()
         rows.append(
             {
                 "eps": eps,
