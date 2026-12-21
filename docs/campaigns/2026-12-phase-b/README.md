@@ -44,7 +44,7 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B08](tasks/B08.md) | **Docs and repo-state sync** before Colab production | Merged (`2d82946`) |
 | [B09](tasks/B09.md) | **Unattended Colab training driver** · Drive mount in its own cell, whole run directory copied to Drive and sha256-verified, then `runtime.unassign()`; seed 29/43 configs; Mac fetch | Merged (`a7e0b58`); first tag with it: `v0.3.0rc3` |
 | [B10](tasks/B10.md) | **Full-length V2-B config** (Q-B03 answered: add one run) and the driver's uv-path fix | Ready |
-| B05 | **Seed 17, R and B, on Colab**, then evaluation on the Mac | Ready once `v0.3.0rc3` is tagged |
+| [B05](tasks/B05.md) | **Seed 17, R and B, on Colab** (`v0.3.0rc3`), then evaluation on the Mac | Trained 2026-12-21; evaluation ready once fetched |
 | [B05M](tasks/B05M.md) | **V2 pilot evaluation (Q-B02 test)** · five-arm comparison (Eq. 10 B, ctl, V2-A ε 0.10/0.30, V2-B) by τ band and ν, bounds, Delta near the strike | Merged (`b5c91b3`) after Opus review; raised Q-B03 |
 | Then | **Seeds 29 and 43**, then Gate B | After B05 |
 
