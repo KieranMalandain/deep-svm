@@ -84,12 +84,15 @@ by the orchestrator; [`docs/findings/mac_pilot_2026-12-20.md`](../../findings/ma
 
 **Evidence** (B05M, PILOT: seed 17, warp B, L-BFGS cut at 500; [`docs/findings/v2_bases_pilot_2026-12-21.md`](../../findings/v2_bases_pilot_2026-12-21.md)):
 - At x = 0 the model's time value is 0.0103 (Eq. 10), 0.0102 (signed control), 0.1142 (V2-A ε 0.1), 0.1217 (V2-A ε 0.3) and 0.1185 (V2-B), against a label of 0.1198. ATM price MAE: 0.093, 0.093, 0.0076, 0.0035, 0.0020. The control matches Eq. 10, so the smooth base, not the signed head, is what closes the shortfall.
-- Costs against Eq. 10 on the headline grid: KΓ MAE 1.12× (V2-B), 1.99× (ε 0.3), 2.81× (ε 0.1); low-variance price 1.5× (V2-B); deep wings (|x| ≥ 1.5) go from error about 0 to MAE 5e-3 to 1e-2 (maxima 0.05 to 0.1); every new arm breaches the no-arbitrage lower bound on 29–51% of rows (Eq. 10: 31%).
+- Bare-base control: the untrained V2-B base alone has x = 0 time value 0.128 and ATM price MAE 1.4e-2 (Eq. 10: 0.093). Trained V2-B is **worse than its own base** on headline price (4.68e-3 against 3.25e-3), Delta (2.0e-2 against 1.0e-2) and KΓ (0.303 against 0.060); it is better only near the money. V2-A ε 0.3 is the only arm whose training beats its base on headline price.
+- Costs against Eq. 10 on the headline grid: KΓ MAE 1.12× (V2-B), 1.99× (ε 0.3), 2.81× (ε 0.1); Eq. 10's KΓ (0.2705) is a null predictor (KΓ ≡ 0 gives 0.2754). Low-variance price 1.5× (V2-B). These costs are signed-head effects: the control (signed head on the payoff base) has them too (KΓ 2.1×).
+- Deep wings (|x| ≥ 1.5): Eq. 10's left wing is exact and its right wing has MAE 8.8e-4 (max 1.07e-2); the signed-head arms have MAE 4e-3 to 1e-2 (max 0.02 to 0.1); the bare V2-B base is exact there (8e-6).
+- Bounds: Eq. 10 is structurally ≥ max(eˣ − 1, 0) (τ·Softplus ≥ 0); the signed-head arms are not (negative prices on 15–37% of headline rows, 0 for Eq. 10), and every arm, Eq. 10 included, breaks the stricter discounted bound. The bare bases do not breach beyond 1e-3 (smooth ones).
 - The V2 runs were still improving at iteration 500; one seed, one warp.
 
 **Options:**
-1. **Add a V2-B run beside the Eq. 10 pair on the Colab A100** (proposed default; about 36 min and 7 credits). Gate B still scores Eq. 10; V2-B is labelled as a Phase C pull-forward.
-2. Keep Phase B to Eq. 10 only and revisit V2-B in Phase C with the full pilot grid (seeds, ε selection).
-3. Also run V2-A ε = 0.3 as a second arm.
+1. **Add a V2-B run as is beside the Eq. 10 pair on the Colab A100** (about 36 min and 7 credits), with "beat the bare BS base off the money" (headline price, Delta, KΓ) as an explicit success criterion alongside ATM accuracy. Gate B still scores Eq. 10; V2-B is a Phase C pull-forward.
+2. Keep Phase B to Eq. 10 only; first fix the head, then pilot: a positivity-preserving or bounded head on a smooth base, a smaller or regularised head, or a `reference.deterministic` base. Revisit in Phase C with seeds and ε selection.
+3. Add V2-A ε = 0.3 as a second arm (the only arm whose training beats its base on headline price; its KΓ is still worse than its base).
 
-**Proposed default:** option 1, V2-B only. Kieran decides whether the KΓ and wing costs are acceptable for the plan.
+**Proposed default:** option 1, V2-B only, judged by the criterion above; option 2 is the better use of Mac time if the criterion matters more than a quick CUDA data point. Kieran decides.

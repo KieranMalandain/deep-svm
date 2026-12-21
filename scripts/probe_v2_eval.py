@@ -89,7 +89,7 @@ def _run_dir(v2: Path, eq10: Path, arm: str) -> Path:
     return eq10 if arm == "eq10" else v2 / arm
 
 
-def _round_sig(obj: Any, digits: int = 7) -> Any:
+def _round_sig(obj: Any, digits: int = 5) -> Any:
     """Round floats to ``digits`` significant digits (keeps the compact evidence under budget)."""
     if isinstance(obj, float):
         return float(f"{obj:.{digits - 1}e}")
@@ -374,9 +374,11 @@ def _breakdown(stage: str) -> dict[str, Any]:
 def _atm_time_value(stage: str) -> dict[str, Any]:
     """Model vs label time value at x = 0 (u - payoff = u at x = 0), headline grid, tau > 0.
 
-    ``tau_gt_0p05`` reproduces B03's population (41 rows with accepted labels). ``per_vector``
-    takes each vector's mean over its x = 0 rows first, then the median over vectors, as the
-    task asks; ``mean_rows`` is B03's row mean. Also the near-ATM band |x| <= 0.01 (B03 section 4).
+    ``x0_tau_gt_0p05`` is the 3,891 accepted x = 0 rows with tau > 0.05 (256 vectors); it is NOT
+    B03's "41 rows", a smaller set used for that task's c_b diagnostic. ``median_per_vector``
+    takes each vector's mean over its x = 0 rows first, then the median over vectors, as B05M
+    asks; ``mean_rows`` is the row mean. The headline grid has no row with 0 < |x| <= 0.01, so a
+    near-ATM band would equal x = 0 and is not reported separately.
     """
     out: dict[str, Any] = {}
     for arm in ARMS:
@@ -389,8 +391,7 @@ def _atm_time_value(stage: str) -> dict[str, Any]:
         for name, m in (
             ("x0_tau_gt_0p05", (pl.col("x") == 0) & (pl.col("tau") > 0.05)),
             ("x0_all_tau", pl.col("x") == 0),
-            ("x0_tau_lt_0p05", (pl.col("x") == 0) & (pl.col("tau") <= 0.05)),
-            ("absx_le_0p01_tau_gt_0p05", (pl.col("x").abs() <= 0.01) & (pl.col("tau") > 0.05)),
+            ("x0_tau_lt_0p05", (pl.col("x") == 0) & (pl.col("tau") < 0.05)),
         ):
             s = d.filter(m)
             if s.height == 0:
@@ -488,8 +489,9 @@ def _bounds(stage: str, grid: str) -> dict[str, Any]:
     ``lower_spec``: u < max(e^x - 1, 0) (B05M's wording, undiscounted). ``lower_disc``: u <
     max(e^x - e^{-r tau}, 0), the scorecard's own ``price_violations`` lower bound (stricter, since
     e^{-r tau} < 1). ``upper``: u > e^x. ``neg_kgamma``: model KGamma < 0 (smooth rows only, as the
-    scorecard counts). Each is counted at any violation and beyond 1e-3 (``_1e-3``): the
-    smooth bases are expected to cross by tiny amounts. Rows are all rows of the grid.
+    scorecard counts). ``neg_price``: u < 0. Each is counted at any violation and beyond 1e-3
+    (``count_1e-3``): the smooth bases are expected to cross by tiny amounts. Rows are all rows of
+    the grid.
     """
     out: dict[str, Any] = {}
     bands = (("tau=0", pl.col("tau") == 0), *[(n, _band_mask(lo, hi)) for n, lo, hi in TAU_BANDS])
@@ -507,6 +509,7 @@ def _bounds(stage: str, grid: str) -> dict[str, Any]:
             "lower_spec": pl.col("lo_spec") - pl.col("p_u"),
             "lower_disc": pl.col("lo_disc") - pl.col("p_u"),
             "upper": pl.col("p_u") - pl.col("up"),
+            "neg_price": -pl.col("p_u"),
         }
         arm_out: dict[str, Any] = {}
         for bname, bmask in (("all", pl.lit(True)), *bands):
@@ -525,11 +528,142 @@ def _bounds(stage: str, grid: str) -> dict[str, Any]:
                 "count": int((g["p_k_gamma"] < 0).sum()),
                 "min": float(g["p_k_gamma"].min()) if g.height else None,  # type: ignore[arg-type]
             }
-            for t in ("lower_spec", "lower_disc", "upper"):
+            for t in ("lower_spec", "lower_disc", "upper", "neg_price"):
                 res[t]["frac"] = res[t]["count"] / s.height if s.height else None
             res["neg_kgamma"]["frac"] = res["neg_kgamma"]["count"] / g.height if g.height else None
             arm_out[bname] = res
         out[arm] = arm_out
+    return out
+
+
+BARE_CONFIGS = {
+    "a010": ("smooth_payoff", 0.10),
+    "a030": ("smooth_payoff", 0.30),
+    "bs": ("black_scholes", None),
+}
+
+
+def _bare_greeks(arm: str, d: pl.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """u, Delta and K*Gamma of the UNTRAINED base (head = 0) on the rows of ``d``.
+
+    Delta = exp(-x) u_x and K*Gamma = exp(-2x) (u_xx - u_x) by autograd, the same maps the
+    evaluator uses. For the kinked payoff base (eq10 and ctl, whose bare base is the same) u is
+    the payoff, Delta is the step (0.5 at x = 0, the Q-A03 midpoint) and K*Gamma is 0 away
+    from x = 0. This is the "what does the base alone already do" control (B05M review).
+    """
+    from deep_svm.model import DeepONet, DeepONetConfig
+
+    x_np = d["x"].to_numpy()
+    if arm in ("eq10", "ctl"):
+        u = np.where(x_np > 0, np.expm1(x_np), 0.0)
+        delta = np.where(x_np > 0, 1.0, np.where(x_np < 0, 0.0, 0.5))
+        return u, delta, np.zeros_like(u)
+    base, eps = BARE_CONFIGS[arm]
+    model = DeepONet(DeepONetConfig(base=base, epsilon=eps))
+    x = torch.tensor(x_np, dtype=torch.float64, requires_grad=True)
+    nu = torch.tensor(d["nu"].to_numpy(), dtype=torch.float64)
+    tau = torch.tensor(d["tau"].to_numpy(), dtype=torch.float64)
+    branch = torch.zeros(len(x), 5, dtype=torch.float64)
+    branch[:, 4] = torch.tensor(d["r"].to_numpy(), dtype=torch.float64)
+    u = model.base_value(branch, torch.stack([x, nu, tau], -1))
+    (ux,) = torch.autograd.grad(u.sum(), x, create_graph=True)
+    (uxx,) = torch.autograd.grad(ux.sum(), x)
+    xd = x.detach()
+    return (
+        u.detach().numpy(),
+        (torch.exp(-xd) * ux.detach()).numpy(),
+        (torch.exp(-2 * xd) * (uxx - ux.detach())).numpy(),
+    )
+
+
+def _bare_base() -> dict[str, Any]:
+    """Bare-base control (final, headline grid): does training beat the base it started from?
+
+    Per arm and per slice: MAE of the untrained base (head = 0) and of the trained model for
+    price, Delta and KGamma against the same accepted labels; the time value at x = 0; the
+    fraction of rows where the trained model's absolute error is smaller than the base's; and
+    the base's own bound breaches. eq10 and ctl share the payoff base. ``zero_kgamma_mae`` is the
+    KGamma MAE of the predictor KGamma = 0, the null reference for KGamma.
+    """
+    out: dict[str, Any] = {}
+    for arm in ARMS:
+        d = _rows(arm, "final", "headline")
+        bu, bd, bg = _bare_greeks(arm, d)
+        x = d["x"].to_numpy()
+        tau = d["tau"].to_numpy()
+        nu = d["nu"].to_numpy()
+        r = d["r"].to_numpy()
+        pos = tau > 0
+        atm = pos & (np.abs(x) <= X_BAND)
+        masks = {
+            "headline": pos,
+            "atm": atm,
+            "wings": pos & ~atm,
+            "low_variance": pos & (nu <= 0.04),
+            "high_variance": pos & (nu >= 0.30),
+            "x_le_-1.5": pos & (x <= -1.5),
+            "x_ge_1.5": pos & (x >= 1.5),
+        }
+        base = {"u": bu, "delta": bd, "k_gamma": bg}
+        res: dict[str, Any] = {"mae": {}, "frac_trained_beats_base": {}}
+        for o in OUTPUTS:
+            ref = d[f"ref_{o}"].to_numpy()
+            ok = d[f"st_{o}"].to_numpy() == "accepted"
+            pred = d[f"p_{o}"].to_numpy()
+            res["mae"][o] = {}
+            for name, m in masks.items():
+                mm = m & ok
+                if not mm.any():
+                    continue
+                res["mae"][o][name] = {
+                    "rows": int(mm.sum()),
+                    "base": float(np.abs(base[o][mm] - ref[mm]).mean()),
+                    "trained": float(np.abs(pred[mm] - ref[mm]).mean()),
+                }
+                if o == "k_gamma":
+                    res["mae"][o][name]["zero_predictor"] = float(np.abs(ref[mm]).mean())
+            for name in ("headline", "atm"):
+                mm = masks[name] & ok
+                res["frac_trained_beats_base"].setdefault(o, {})[name] = float(
+                    (np.abs(pred[mm] - ref[mm]) < np.abs(base[o][mm] - ref[mm])).mean()
+                )
+        ok_u = d["st_u"].to_numpy() == "accepted"
+        m0 = (x == 0) & (tau > 0.05) & ok_u
+        ref_u = d["ref_u"].to_numpy()
+        res["x0_time_value_tau_gt_0p05"] = {
+            "rows": int(m0.sum()),
+            "label_mean": float(ref_u[m0].mean()),
+            "base_mean": float(bu[m0].mean()),
+            "trained_mean": float(d["p_u"].to_numpy()[m0].mean()),
+            "base_median_ratio_to_label": float(np.median(bu[m0] / ref_u[m0])),
+        }
+        spec = np.maximum(np.expm1(x), 0.0)
+        disc = np.maximum(np.exp(x) - np.exp(-r * tau), 0.0)
+        res["base_bounds"] = {
+            "lower_spec": int((spec - bu > 0).sum()),
+            "lower_spec_1e-3": int((spec - bu > 1e-3).sum()),
+            "lower_disc": int((disc - bu > 0).sum()),
+            "lower_disc_1e-3": int((disc - bu > 1e-3).sum()),
+            "upper": int((bu - np.exp(x) > 0).sum()),
+            "negative_price": int((bu < 0).sum()),
+            "negative_price_1e-3": int((bu < -1e-3).sum()),
+        }
+        if arm not in ("eq10", "ctl"):  # the payoff base has no Delta at x = 0 to compare
+            dd = _rows(arm, "final", "dense_strike").filter(pl.col("x").abs() <= X_BAND + 1e-12)
+            _, dbd, _ = _bare_greeks(arm, dd)
+            okd = dd["st_delta"].to_numpy() == "accepted"
+            refd = dd["ref_delta"].to_numpy()
+            eb = np.abs(dbd - refd)
+            et = np.abs(dd["p_delta"].to_numpy() - refd)
+            at0 = okd & (dd["x"].to_numpy() == 0)
+            res["dense_delta_abs_x_le_0p05"] = {
+                "median_e_x0_base": float(np.median(eb[at0])),
+                "median_e_x0_trained": float(np.median(et[at0])),
+                "median_e_band_base": float(np.median(eb[okd])),
+                "median_e_band_trained": float(np.median(et[okd])),
+                "frac_trained_beats_base": float((et[okd] < eb[okd]).mean()),
+            }
+        out[arm] = res
     return out
 
 
@@ -757,6 +891,7 @@ def cmd_summarize() -> None:
         "atm_time_value": {s: _atm_time_value(s) for s in STAGES},
         "breakdown_tau_nu": {"final": _breakdown("final")},
         "wings": {s: _wings(s) for s in STAGES},
+        "bare_base": _bare_base(),
         "paired_rows_headline": {"final": _pairing("final")},
         "bounds": {
             f"{s}/{g}": _bounds(s, g)
@@ -890,7 +1025,7 @@ def _score_tables(ev: dict[str, Any], b03: dict[str, Any]) -> None:
 def _atm_tables(ev: dict[str, Any]) -> None:
     for stage in STAGES:
         print(f"### Time value at x = 0, PILOT, {stage} (model vs label)\n")
-        for pop in ("x0_tau_gt_0p05", "x0_all_tau", "absx_le_0p01_tau_gt_0p05"):
+        for pop in ("x0_tau_gt_0p05", "x0_all_tau"):
             rows = []
             for arm in ARMS:
                 r = ev["atm_time_value"][stage][arm][pop]
@@ -1103,7 +1238,7 @@ def _bounds_tables(ev: dict[str, Any]) -> None:
         if stage != "final":
             continue
         print(f"### Bounds, PILOT, final, {grid} grid: count (fraction) by tau band\n")
-        for test in ("lower_spec", "lower_disc", "upper", "neg_kgamma"):
+        for test in ("lower_spec", "lower_disc", "upper", "neg_price", "neg_kgamma"):
             rows = []
             for band in ("all", "tau=0", *[n for n, _, _ in TAU_BANDS]):
                 cells = []
@@ -1249,6 +1384,43 @@ def _training_tables(ev: dict[str, Any], b03: dict[str, Any]) -> None:
     )
 
 
+def _bare_tables(ev: dict[str, Any]) -> None:
+    bb = ev["bare_base"]
+    print("### Bare base (head = 0) against the trained model, final, headline grid (MAE)\n")
+    for o in OUTPUTS:
+        rows = []
+        for sl in ("headline", "atm", "wings", "low_variance", "high_variance", "x_le_-1.5"):
+            cells = []
+            for a in ARMS:
+                m = bb[a]["mae"][o].get(sl)
+                if m is None:
+                    cells.append("n/a")
+                    continue
+                zero = f", zero {_g(m['zero_predictor'], '.3e')}" if "zero_predictor" in m else ""
+                cells.append(f"{_g(m['base'])} -> {_g(m['trained'])}{zero}")
+            rows.append([sl, *cells])
+        print(f"**{o}: base -> trained** (eq10 and ctl share the payoff base)\n")
+        print(_md(["slice", *ARMS], rows))
+    rows = []
+    for a in ARMS:
+        t = bb[a]["x0_time_value_tau_gt_0p05"]
+        rows.append(
+            [a, _g(t["label_mean"], ".4f"), _g(t["base_mean"], ".4f"),
+             _g(t["trained_mean"], ".4f"), _g(t["base_median_ratio_to_label"], ".3f")]
+        )  # fmt: skip
+    print("**time value at x = 0 (tau > 0.05)**\n")
+    print(_md(["arm", "label", "base", "trained", "base median/label"], rows))
+    rows = []
+    for a in ARMS:
+        f = bb[a]["frac_trained_beats_base"]
+        rows.append([a] + [_g(f[o][s], ".3f") for o in OUTPUTS for s in ("headline", "atm")])
+    print("**fraction of rows where trained beats its own base**\n")
+    print(_md(["arm", *[f"{o} {s}" for o in OUTPUTS for s in ("headline", "atm")]], rows))
+    rows = [[a, *[str(v) for v in bb[a]["base_bounds"].values()]] for a in ARMS]
+    print("**bare-base bound breaches (headline rows)**\n")
+    print(_md(["arm", *bb["bs"]["base_bounds"].keys()], rows))
+
+
 def cmd_tables() -> None:
     ev = _read_json(EVIDENCE)
     b03 = _read_json(B03_EVIDENCE)["scorecards"]
@@ -1262,6 +1434,7 @@ def cmd_tables() -> None:
     _atm_tables(ev)
     _other_tables(ev)
     _bounds_tables(ev)
+    _bare_tables(ev)
     _training_tables(ev, b03)
 
 

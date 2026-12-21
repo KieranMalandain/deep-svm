@@ -1,7 +1,7 @@
 STATUS: GREEN
 PROCEED: YES-WITH-CAVEATS
 BLOCKED-ON: NONE
-SUMMARY: PILOT: smooth bases close the ATM shortfall (V2-B best: 0.093 to 0.002); KΓ, wings and bounds cost; Q-B03 raised.
+SUMMARY: PILOT: smooth bases close the ATM shortfall (bs 0.093 to 0.002) but trained bs is worse than its bare base off-ATM; Q-B03.
 
 <!--
 The four lines above are MACHINE-READ by the next agent. Keep them as the first
@@ -49,14 +49,14 @@ changed; the run directories and `data/b01_pilot` were only read; `sealed_inputs
 ## 3. The gate
 
 ```text
-304 passed, 3 deselected, 1 warning in 78.8s
+304 passed, 3 deselected, 1 warning in 81.6s
 
 ===============================
 PASS  lockfile        0.0s
 PASS  ruff lint       0.0s
 PASS  ruff format     0.0s
 PASS  pyrefly         0.5s
-PASS  pytest         78.8s
+PASS  pytest         81.6s
 ===============================
 
 All gates passed.
@@ -75,7 +75,13 @@ Headline grid, `final`, ATM = |x| ≤ 0.05:
 | time value at x = 0, model mean (label 0.1198) | 0.0103 | 0.0102 | 0.1142 | 0.1217 | 0.1185 |
 | median model / label at x = 0 | 0.069 | 0.072 | 0.953 | 1.013 | 0.991 |
 | max \|J − target\| at eps 1e-7 (target) | 1.7e-7 (1) | 1.3e-8 (1) | 1.2e-6 (0) | 9.6e-7 (0) | 1.2e-6 (0) |
-| spec-lower-bound breaches (headline rows, any / > 1e-3) | 0 / 0 | 152,418 / 123,993 | 85,891 / 75,313 | 96,394 / 77,159 | 85,492 / 66,071 |
+| spec-lower-bound breaches (headline rows, any / > 1e-3); eq10 is structurally ≥ the payoff (τ·Softplus ≥ 0), the signed-head arms have no guarantee | 0 / 0 | 152,418 / 123,993 | 85,891 / 75,313 | 96,394 / 77,159 | 85,492 / 66,071 |
+| discounted-bound breaches > 1e-3 | 62,830 | 168,393 | 105,041 | 133,788 | 127,070 |
+| negative prices u < 0 / u < −1e-3 | 0 / 0 | 151,481 / 123,706 | 61,297 / 54,475 | 81,084 / 66,102 | 74,549 / 58,241 |
+| bare-base headline price / Delta / KΓ MAE (head = 0) | 0.0204 / 0.0516 / 0.2754 | same | 9.0e-3 / 3.8e-2 / 0.288 | 1.2e-2 / 2.5e-2 / 0.139 | 3.2e-3 / 1.0e-2 / 0.060 |
+| bare-base ATM price MAE; time value at x = 0 | 0.103; 0 | same | 0.067; 0.047 | 0.021; 0.115 | 0.014; 0.128 |
+
+The KΓ ≡ 0 predictor has headline KΓ MAE 0.2754, so Eq. 10's 0.2705 is a null predictor. Bare bases breach nothing beyond 1e-3 (smooth bases) on the spec bound, upper bound or positivity; the breaches are created by the trained signed head.
 
 ## 5. What was ruled out, and by what evidence
 
@@ -88,9 +94,10 @@ Headline grid, `final`, ATM = |x| ≤ 0.05:
 
 1. **PILOT only.** One seed, one warp, L-BFGS at 10%. ctl stalled; a010, a030, bs were still falling 11%, 9% and 15% per 50 iterations at 500, so the order among them may change.
 2. **KΓ at τ < 0.05 and Delta there are unscorable** (labels unresolved), so V2-A's 1/√τ risk is checked on price only.
-3. The recommendation (V2-B) rests on this pilot and does not test whether `bs` learns the correction or inherits the strike structure from the base.
-4. The scorecard's own `price_violations` uses the discounted lower bound; the task's wording (u < max(eˣ − 1, 0)) is the weaker bound. Both are reported. Labels satisfy both to 1e-13.
-5. The B03 "41 rows at x = 0" population is a different (smaller) set than the 3,891 x = 0 rows with τ > 0.05 used here; the means agree (Eq. 10: 0.0103 here, 0.0095 R and about 0.0098 in B03's |x| ≤ 0.01 table).
+3. **Bare-base control (added after review).** Trained bs is worse than its own untrained base on headline price (4.68e-3 against 3.25e-3), Delta (2.04e-2 against 1.01e-2) and KΓ (0.303 against 0.060); it is better only near the money. a030 is the only arm whose training beats its base on headline price. The recommendation (V2-B) is conditional on a full-length run beating the bare BS base off the money; the KΓ, low-ν, wing, negative-price and bound costs are signed-head effects (ctl shows them), not base effects.
+4. The A1 jump ratio 0.952 = 1/1.05 by construction for smooth u, so that check cannot fail for the smooth bases; the continuity evidence is J ∝ eps.
+5. The scorecard's own `price_violations` uses the discounted lower bound; the task's wording (u < max(eˣ − 1, 0)) is the weaker bound. Both are reported. Labels satisfy both to 1e-13.
+6. The B03 "41 rows at x = 0" population is a different (smaller) set than the 3,891 x = 0 rows with τ > 0.05 used here; the means agree (Eq. 10: 0.0103 here, 0.0095 R and about 0.0098 in B03's |x| ≤ 0.01 table).
 
 ## 7. Observations
 

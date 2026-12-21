@@ -14,7 +14,9 @@ Arms: `eq10` = φ + τ·Softplus(f) (B03's B pilot); `ctl` = φ + τ·f (`payoff
 
 **It shows**
 
-1. **A smooth base closes the at-the-money shortfall; the signed head alone does not.** At x = 0 (headline grid, τ > 0.05,
+1. **A smooth base closes the at-the-money shortfall; the signed head alone does not.** Much of the closing is already in the
+   untrained base (see "Bare-base control" below): bs's base alone has x = 0 time value 0.1280 (median ratio 1.054) and
+   ATM price MAE 1.42e-2, 6.5× below Eq. 10, before any training; training takes it to 1.97e-3. At x = 0 (headline grid, τ > 0.05,
    256 vectors, 3,891 rows with accepted labels, `final`) the label's time value averages 0.1198; the models' are
    0.0103 (eq10), 0.0102 (ctl), 0.1142 (a010), 0.1217 (a030), 0.1185 (bs). The median over rows of model/label is 0.069,
    0.072, 0.953, 1.013, 0.991. ATM price MAE (|x| ≤ 0.05) falls from 0.0931 (eq10) and 0.0932 (ctl) to 0.0076 (a010), 0.0035 (a030)
@@ -23,14 +25,18 @@ Arms: `eq10` = φ + τ·Softplus(f) (B03's B pilot); `ctl` = φ + τ·f (`payoff
 2. **The same bases fix near-strike Delta.** ATM Delta MAE 0.305 (eq10) and 0.318 (ctl) against 0.036, 0.017, 0.0168. On the
    dense-strike grid the median Delta error at x = 0 is 0.054 (eq10), 0.088 (ctl), 0.025 (a010), 0.014 (a030), 0.012 (bs), and the
    unit jump is gone: the error at x = ±1e-7 equals the error at 0 for the smooth bases (the two sides sum to 1.0 for eq10, ctl).
-3. **The gain is not free.** Relative to eq10, at `final` on the headline grid:
+3. **The gain is not free, and the costs come from the signed head, not from the base.** Relative to eq10, at `final` on the headline grid:
    - bs: price MAE 0.43×, Delta 0.40×, but KΓ MAE **1.12×** (0.303 against 0.2705) and **2.2×** on the low-variance slice;
    - a030: price 0.46×, Delta 0.60×, KΓ **1.99×**; a010: price **1.14×**, Delta 1.06×, KΓ **2.81×**;
-   - deep wings (|x| ≥ 1.5): eq10 prices them at ≈ 0 with error ≤ 2e-4 (left) and ≤ 1.1e-2 (right). Every smooth arm,
-     and ctl, is worse: left-wing MAE 4.0e-3 (ctl), 1.1e-2 (a010), 5.6e-3 (a030), 4.7e-3 (bs), with maxima 0.020, 0.099, 0.052, 0.047.
-     This is a broader noise floor, not B03's R-only v097 overshoot (0.122 on 153 rows), but it is a real cost of a signed head.
-   - The scorecard's no-arbitrage lower bound (e^x − e^{−rτ}, clipped at 0) is violated more by the new arms: all 5 arms break
-     it (eq10 31% of headline rows, bs 38%, a030 39%, a010 29%, ctl 51%), by up to 0.04–0.12; labels satisfy it to 1e-13.
+   - **KΓ.** Eq. 10 is close to a null predictor for KΓ: its headline KΓ MAE 0.2705 is within 2% of the KΓ ≡ 0 predictor (0.2754, which
+     is also the payoff base's value). ctl, with a signed head on the same payoff base, is 2.1× worse (0.574), so the KΓ, low-ν and
+     wing costs of the V2 arms are already present in ctl; they come from the signed head `τ·f`, not from the smooth bases;
+   - deep wings (|x| ≥ 1.5): eq10's left wing is exact (MAE 5e-7, max 2.2e-4); its right wing is not zero (MAE 8.8e-4, max 1.07e-2, 13 rows above 0.01).
+     Every signed-head arm, ctl included, is worse: left-wing MAE 4.0e-3 (ctl), 1.1e-2 (a010), 5.6e-3 (a030), 4.7e-3 (bs), with maxima 0.020, 0.099, 0.052, 0.047.
+     The bare bases are near-exact there (bs base 8.0e-6, a030 1.4e-2, a010 1.6e-3 left-wing price MAE), so the floor is a head effect. It is not B03's R-only v097 overshoot (0.122 on 153 rows).
+   - **Bounds.** Eq. 10 is structurally ≥ max(eˣ − 1, 0), because τ·Softplus ≥ 0 and the payoff is the base; the signed-head arms (ctl, a010, a030, bs) have no such guarantee. Against the
+     scorecard's stricter bound (eˣ − e^{−rτ}, clipped at 0) every arm breaks it, even Eq. 10 (31% of headline rows; breaches above 1e-3: 62,830 for eq10 against 127,070 bs, 133,788 a030, 105,041 a010, 168,393 ctl);
+     labels satisfy it to 1e-13. Negative prices (u < 0) occur only in signed-head arms: 151,481 rows (ctl), 61,297 (a010), 81,084 (a030), 74,549 (bs), of which below −1e-3: 123,706, 54,475, 66,102, 58,241 (Eq. 10: 0).
 4. **L-BFGS was still reducing the loss for every arm at iteration 500 except ctl, which stalled.** ctl's loss is at 7.46e-4 and
    falling 0.1% per 50 iterations (e-fold about 30,000 iterations); a010, a030 and bs fall 11%, 9%, 15% per segment.
    So the V2 numbers, like B03's, are not converged, and a010 (loss 0.041) is the furthest from it.
@@ -43,8 +49,8 @@ Arms: `eq10` = φ + τ·Softplus(f) (B03's B pilot); `ctl` = φ + τ·f (`payoff
 - **Delta and KΓ at τ < 0.05.** The labels there are unresolved (0 eligible short-τ rows for Delta and KΓ), so V2-A's feared
   1/√τ trouble can be checked only on price. On price, a010 is *worse than a030 and bs* in the shortest-τ ATM rows but not
   broken (below).
-- **Whether `bs` helps because of what the network learned or because the base already carries the strike singularity.** The
-  base alone has ATM time value ≈ √(ντ/2π) by construction; this pilot does not separate the two.
+- **Whether the trained V2 models are better than their own bases off the money.** This is now measured (next section): they are not, for bs and a010. What the pilot still cannot show is
+  how a longer run or a bounded head would change that.
 - **Selection of ε.** Two values only, selected on nothing.
 
 ## 1. Five arms at `final`, headline grid (PILOT)
@@ -125,7 +131,8 @@ rows, not the validation set). All checkpoints sit at 0.952 of the A03 tolerance
 | a030 final | 0 | 9.59e-2 | 9.62e-7 |
 | bs final | 0 | 1.20e-1 | 1.21e-6 |
 
-For the smooth bases |J| shrinks linearly with eps (1e-2 → 1e-7 is ×1e-5), i.e. Delta is continuous at x = 0 with slope up to about 6.
+For the smooth bases |J| shrinks linearly with eps (1e-2 → 1e-7 is ×1e-5), i.e. Delta is continuous at x = 0 with slope up to about 6. **The tolerance ratio 0.952 is 1/1.05 by construction for a
+smooth u** (the tolerance is the mean-value bound on the same smooth slope, and 1.05 is its safety factor), so the check cannot fail for the smooth bases; the continuity evidence is J ∝ eps, not the ratio.
 The `adam_end` rows are in the evidence file (a010 0.371 at 1e-2).
 
 ### Bounds (`final`; count of rows, any amount and, in brackets, by more than 1e-3)
@@ -147,7 +154,10 @@ Fractions are the count over the band's rows (all = 413,696; bands as above). Th
 The dense-strike grid (446,464 rows) has far fewer: spec-lower 0 / 7,076 / 173 / 46 / 101 and KΓ < 0 of 251,705 / 445,265 / 6,085 / 0 / 66 for eq10 / ctl / a010 / a030 / bs.
 **Does V2-A's 1/√τ correction push small-τ rows out of bounds?** In the shortest band, a010 breaches by more than 1e-3 in 277 of 4,141 rows (6.7%), a030 in 18, bs and ctl in none, so mildly
 for a010 and not for the others; the larger violation counts are in the τ ≥ 0.05 rows, where all four non-Eq. 10 arms undershoot the payoff (the spec bound is a weak form of the
-no-arbitrage lower bound, so this says the models sit below the true price by more than 1 − e^{−rτ} in many wing rows). Eq. 10 cannot breach the spec bound because Softplus ≥ 0.
+no-arbitrage lower bound, so this says the models sit below the true price by more than 1 − e^{−rτ} in many wing rows). Eq. 10 cannot breach the spec bound because τ·Softplus ≥ 0, a guarantee the
+signed-head arms do not have. Negative prices (u < 0, `neg_price` in the evidence) all come from signed-head arms: ctl 151,481 rows (123,706 below −1e-3), a010 61,297 (54,475), a030 81,084 (66,102), bs 74,549 (58,241), eq10 0.
+The **bare bases** (head = 0) breach nothing by more than 1e-3 on the spec bound, the upper bound or positivity (bs base: 1,364 rows by under 1e-3; the payoff base breaches only the stricter discounted bound, by construction), so the
+breaches are created by the trained head.
 
 ### Paired rows (headline, `final`; fraction of matched rows where the challenger's absolute error is smaller; rows in the evidence)
 
@@ -185,20 +195,53 @@ the base itself: B04M measured its base-only residual near x = 0 as |ν − ε²
 and twice the pool's share of τ < 0.01 (0.021 against 0.010); a030 shows the same shift (0.290, 0.018). For bs the selected rows have *fewer* short-τ rows than the pool (0.004 against 0.010, all
 events) and, early on, larger |x| (0.74 against 0.63 at step 500; equal later), i.e. the residual left over is not at the strike. RAR candidate mean |e| falls 3.1e-1 → 9.1e-2 (a010), 9.5e-2 → 3.8e-2 (a030), 3.4e-2 → 2.5e-2 (bs), 1.3e-2 → 9.4e-3 (ctl).
 
+### Bare-base control (head = 0), `final`, headline grid (PILOT)
+
+Each trained model against its own untrained base (`DeepONet.base_value` with head 0, same rows and labels; Delta and KΓ by autograd; the payoff base is analytic). MAE, base → trained.
+`eq10` and `ctl` share the payoff base; KΓ ≡ 0 is the null reference (headline 0.2754, ATM 1.665, low-ν 0.2614).
+
+| output / slice | payoff base (eq10 → / ctl →) | a010 | a030 | bs |
+|---|---|---|---|---|
+| price, headline | 2.04e-2 → 1.09e-2 / 1.36e-2 | 9.04e-3 → 1.24e-2 | 1.21e-2 → 5.02e-3 | 3.25e-3 → 4.68e-3 |
+| price, ATM | 1.03e-1 → 9.31e-2 / 9.32e-2 | 6.72e-2 → 7.57e-3 | 2.06e-2 → 3.53e-3 | 1.42e-2 → 1.97e-3 |
+| price, low-ν | 1.40e-2 → 4.52e-3 / 8.06e-3 | 3.48e-3 → 1.50e-2 | 1.57e-2 → 6.11e-3 | 2.55e-3 → 6.95e-3 |
+| price, wings x ≤ −1.5 | 5.0e-7 → 5.1e-7 / 4.0e-3 | 1.56e-3 → 1.13e-2 | 1.38e-2 → 5.59e-3 | 8.0e-6 → 4.65e-3 |
+| Delta, headline | 5.16e-2 → 5.03e-2 / 6.61e-2 | 3.84e-2 → 5.31e-2 | 2.49e-2 → 3.04e-2 | 1.01e-2 → 2.04e-2 |
+| Delta, ATM | 0.325 → 0.305 / 0.318 | 0.132 → 3.61e-2 | 6.78e-2 → 1.70e-2 | 2.24e-2 → 1.68e-2 |
+| KΓ, headline | 0.2754 → 0.2705 / 0.574 | 0.288 → 0.761 | 0.139 → 0.539 | 0.0597 → 0.303 |
+| KΓ, ATM | 1.665 → 1.745 / 1.685 | 3.73 → 0.558 | 0.934 → 0.204 | 0.218 → 0.143 |
+| KΓ, low-ν | 0.261 → 0.258 / 0.558 | 0.194 → 0.714 | 0.117 → 0.640 | 0.0999 → 0.578 |
+| time value at x = 0 (label 0.1197) | 0 → 0.0103 / 0.0102 | 0.0472 → 0.1142 | 0.1152 → 0.1217 | 0.1280 → 0.1185 |
+| trained beats own base, rows, price headline / ATM | 0.74 / 1.00 (eq10), 0.59 / 0.98 (ctl) | 0.23 / 0.98 | 0.72 / 0.91 | 0.22 / 0.89 |
+| trained beats own base, rows, Delta headline / ATM | 0.33 / 0.67, 0.17 / 0.67 | 0.26 / 0.86 | 0.41 / 0.89 | 0.25 / 0.68 |
+| trained beats own base, rows, KΓ headline / ATM | 0.35 / 0.35, 0.06 / 0.003 | 0.26 / 0.94 | 0.33 / 0.94 | 0.25 / 0.81 |
+
+(The a010 base's x = 0 median ratio to the label is 0.38, a030's 0.94, bs's 1.054.) On the dense-strike grid, median Delta error at x = 0, base → trained: a010 0.045 → 0.025, a030 0.061 → 0.014,
+bs 0.016 → 0.012; over |x| ≤ 0.05 the trained model beats its base on 85% (a010), 90% (a030), 68% (bs) of points.
+
+Reading, in the order the numbers force:
+- **bs's gain is mostly the base.** Trained bs is *worse than its own untrained base* on headline price (4.68e-3 against 3.25e-3), Delta (2.04e-2 against 1.01e-2) and KΓ (0.303 against 0.060), and on the
+  low-ν, wing and high-|x| slices; it is better only near the money (ATM price 1.97e-3 against 1.42e-2, ATM Delta and KΓ, dense-strike Delta). Training improved the money and degraded everywhere else.
+- **a030 is the only arm whose training beats its base on headline price** (5.0e-3 against 1.2e-2; 72% of rows), and also at the money, but its KΓ is worse than its base (0.539 against 0.139). **a010**'s training helps ATM (price, Delta, KΓ) and hurts headline price, Delta and KΓ.
+- **The base alone closes much of the ATM shortfall** (bs base time value 0.128, a030 0.115, a010 0.047, against 0.1197), consistent with the base carrying the strike source.
+- **Eq. 10's KΓ is a null predictor** (0.2705 against 0.2754 for KΓ ≡ 0); the V2 KΓ "costs" are therefore partly a statement that Eq. 10 learned no curvature, and partly (ctl) the signed head's noise, while bs's bare base has KΓ MAE 0.060, five times lower than any trained arm.
+
 ## Answer to Q-B02 (PILOT)
 
 **Evidence supports (one seed, B warp, 500 L-BFGS iterations):** a smooth base closes the ATM shortfall. `bs` closes it almost completely (time value ratio 0.99, ATM price MAE 47× lower than Eq. 10), `a030` nearly
 (1.01, 26×), `a010` mostly (0.95, 12×, loss still the highest and falling). The signed head alone does not (ctl ≈ eq10 at the money), so the mechanism is the one B03 identified. Near-strike Delta improves by the same
-amount. The cost is elsewhere: KΓ is up to 2.8× worse than Eq. 10 over the grid (bs 1.12×, a030 1.99×, a010 2.81×, ctl 2.12×), low-variance slices are worse for every V2 arm than for Eq. 10
-(price 1.35–3.3×), the deep wings gain an error floor (MAE ~5e-3 to 1e-2, up to 0.1, where Eq. 10 is exact), and the arms breach the no-arbitrage lower bound more than Eq. 10 does.
+amount. But the bare-base control shows that the *base* does much of this (bs base: time value 0.128, ATM price MAE 1.4e-2), and that training makes bs **worse than its own base** off the money (headline price, Delta, KΓ). The costs relative
+to Eq. 10 (KΓ 1.12× bs, 1.99× a030, 2.81× a010; low-variance price 1.35–3.3×; a wing floor of 5e-3 to 1e-2, max up to 0.1; negative prices and lower-bound breaches) come from the signed head, and ctl shows them without any smooth base.
 
-**Which arm to carry to a full-length CUDA run, if any (a recommendation, not a decision):** `bs` (V2-B). It is best or equal on price, Delta and ATM KΓ, its loss was falling fastest at 500, it has the smallest
-bound breaches among the new bases at short τ, and it has no free parameter. `a030` is the fallback and would need ε selected; `a010` is not supported by this pilot. Carry the Eq. 10 pair as planned
-(Gate B scores it); a `bs` run beside it would be the controlled comparison. A decision on `bs` should say whether the KΓ and wing costs are acceptable.
+**Which arm to carry to a full-length CUDA run, if any (a recommendation, not a decision):** `bs` (V2-B) remains the best candidate: best or equal on price, Delta and ATM KΓ among the trained arms, fastest-falling loss at 500, fewest short-τ bound breaches among
+the new bases, no free parameter. But it should not be run as is and judged on ATM alone. **A full-length bs run should be required to beat the bare BS base off the money** (headline price below 3.25e-3,
+Delta below 1.01e-2, KΓ below 0.060, in this pilot's units) as well as at the money; this pilot's bs does not. `a030` is the only arm whose training beats its base on headline price and would need ε selected; `a010` is not supported.
+Design options for Kieran, not decisions: (i) a positivity-preserving or bounded head on a smooth base (so u ≥ max(eˣ − e^{−rτ}, 0) cannot be violated by the head); (ii) a `reference.deterministic` (frozen deterministic-vol) base closer to Heston than Black–Scholes;
+(iii) a smaller or regularised head so training cannot undo the base off the money. Carry the Eq. 10 pair as planned (Gate B scores it).
 
 **What a decision needs that this pilot cannot give:** the converged model (all three V2 arms were still improving at 500 of 5,000 iterations, so order among them may change); a second seed (and warp R) to
-see whether the ATM gain, the KΓ cost and the wing floor are properties of the base or of seed 17; Delta/KΓ labels at τ < 0.05 (unresolved) to test V2-A's 1/√τ concern where it lives; a check of
-whether `bs` is learning the correction or inheriting the strike structure from the base; ε selected on validation; and the KΓ/low-variance cost and bound breaches judged against the Gate B criteria.
+see whether the ATM gain, the KΓ cost and the wing floor are properties of the base or of seed 17; Delta/KΓ labels at τ < 0.05 (unresolved) to test V2-A's 1/√τ concern where it lives; whether a longer run or a
+constrained head lets training beat the bare base off the money; ε selected on validation; and the KΓ/low-variance cost and bound breaches judged against the Gate B criteria.
 Raised as Q-B03 in `docs/campaigns/2026-12-phase-b/QUESTIONS.md`.
 
 ## Reproduce
