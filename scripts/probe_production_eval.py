@@ -72,6 +72,16 @@ X_BAND = 0.05
 TAU_BANDS = (("tau<0.01", 0.0, 0.01), ("0.01<=tau<0.05", 0.01, 0.05), ("tau>=0.05", 0.05, 99.0))
 B02_EVIDENCE = ROOT / "docs/campaigns/2026-12-phase-b/results/B02_evidence.json"
 CB_NODES = 16
+OFFX_BANDS = (
+    (-0.08, 0.0),
+    (0.0, 0.1),
+    (0.1, 0.3),
+    (0.3, 0.7),
+    (0.7, 1.2),
+    (1.2, 2.01),
+    (-2.01, -0.5),
+)
+NEG_KG_VECTORS = ("v213", "v137", "v167", "v097", "v070")
 RAR_STEPS = tuple(range(500, 10001, 500))
 LABEL = (
     "PRODUCTION (seed 17, CUDA-trained on a Colab A100, Mac-evaluated on CPU float64, "
@@ -285,12 +295,12 @@ def _c_b(row: dict[str, Any], nodes: int) -> float:
     for ti, wi in zip(t, w, strict=True):
         point = Point(
             point_id="cb", case_id="cb", kappa=row["kappa"], theta=row["theta"],
-            sigma=row["sigma"], rho=row["rho"], r=row["r"], x=0.0, nu=row["nu"],
+            sigma=row["sigma"], rho=row["rho"], r=row["r"], x=row.get("x", 0.0), nu=row["nu"],
             tau=float(row["tau"] * ti * ti), strike=1.0,
         )  # fmt: skip
         v = fourier(point)
         assert v.delta is not None
-        total += wi * (v.delta - v.u) * 2.0 * row["tau"] * ti
+        total += wi * (v.delta * math.exp(row.get("x", 0.0)) - v.u) * 2.0 * row["tau"] * ti
     return float(row["r"] * total)
 
 
@@ -344,11 +354,6 @@ def _stress_stage(prod: Path, pilot: Path, force: bool) -> None:
         frame = frame.with_columns(*[pred[o].alias(f"{name}__{o}") for o in OUTPUTS])
     frame.write_parquet(out)
     print(f"stress rows: {frame.height}", flush=True)
-
-
-def cmd_extras(prod: Path, pilot: Path, force: bool) -> None:
-    _cb_stage(force)
-    _stress_stage(prod, pilot, force)
 
 
 def _compact_card(card: dict[str, Any]) -> dict[str, Any]:
@@ -979,26 +984,47 @@ def _pilot_vs_production(cards: dict[str, Any], b03: dict[str, Any]) -> dict[str
 
 
 def _stress() -> dict[str, Any]:
-    """Model error vs the B02 Fourier labels on the 99 stress points, per group and flag.
+    """Model error vs the B02 Fourier labels on the B02 audit set (99 points), per group.
 
-    The labels are ``label_fourier`` from B02 (the accepted-label engine at the same inputs);
-    B02 shows its error to be at most 4e-8 (u), 3e-6 (Delta) and 6e-4 (KGamma) where measured.
-    The validation scorecards have no rows in ``fails_feller``, ``out_of_box`` and ``expiry``.
+    The 99 points are B02's audit set: 51 labelled ``stress`` and 48 ``ordinary``, selected for
+    label difficulty (P02 pilots, near-money audit points and other non-acceptances), not a
+    sample; 34 are B02-INCONCLUSIVE for at least one output. The labels are ``label_fourier``
+    from B02. B02's measured label-error maxima over the 99 are 4.1e-7 (u), 2.9e-5 (Delta) and
+    5.3e-3 (KGamma); its extrapolated-gap maxima are 4.3e-8, 2.8e-6 and 6.0e-4. Both are far below
+    the model errors. The validation scorecards have no rows in ``fails_feller``, ``out_of_box``
+    and ``expiry``.
     """
+    from deep_svm.transforms import PAPER_BOUNDS
+
+    b02 = _read_json(B02_EVIDENCE)
+    inconclusive = {p["point_id"] for p in b02["inconclusive"]}
     d = pl.read_parquet(EVAL / "stress_rows.parquet").with_columns(
         (pl.col("feller_margin") < 0).alias("feller_failing"),
         ((pl.col("tau") <= 0.05) & (pl.col("x").abs() <= 0.2)).alias("short_near_money"),
         (pl.col("x").abs() <= X_BAND).alias("atm"),
+        pl.col("point_id").is_in(sorted(inconclusive)).alias("inconclusive"),
+        pl.all_horizontal(
+            pl.col(k).is_between(lo, hi) for k, (lo, hi) in PAPER_BOUNDS.items()
+        ).alias("in_box"),
     )
     groups = {
-        "all": pl.lit(True),
+        "B02 audit set (99)": pl.lit(True),
+        "B02 stress (51)": pl.col("group") == "stress",
+        "B02 ordinary (48)": pl.col("group") == "ordinary",
+        "B02-inconclusive (34)": pl.col("inconclusive"),
         "feller_failing": pl.col("feller_failing"),
         "feller_passing": ~pl.col("feller_failing"),
         "short_near_money (tau<=0.05, |x|<=0.2)": pl.col("short_near_money"),
         "other": ~pl.col("short_near_money"),
         "atm (|x|<=0.05)": pl.col("atm"),
     }
-    out: dict[str, Any] = {"points": d.height, "groups": {}}
+    out: dict[str, Any] = {
+        "points": d.height,
+        "inside_table_I_box": int(d["in_box"].sum()),
+        "outside_table_I_box": int((~d["in_box"]).sum()),
+        "inconclusive_points": int(d["inconclusive"].sum()),
+        "groups": {},
+    }
     for gname, m in groups.items():
         s = d.filter(m)
         per: dict[str, Any] = {"points": s.height}
@@ -1149,6 +1175,329 @@ def _cost() -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------- review follow-up (B05 fixes)
+
+
+def _offx_stage(force: bool) -> None:
+    """c_b away from x = 0: 40 sampled accepted rows in each of 7 x bands (tau > 0.05).
+
+    Tests that the model tracks payoff + c_b off the money, and that the discounted-bound
+    breaches are those of c_b itself: for x > 0, c_b = r int e^{-rs} Q(S_s > K) ds < 1 - e^{-r tau}.
+    """
+    out = EVAL / "offx_cb.parquet"
+    if out.exists() and not force:
+        return
+    r_ = _rows("R_final").filter((pl.col("tau") > 0.05) & (pl.col("st_u") == "accepted"))
+    b_ = _rows("B_final").select("point_id", pl.col("p_u").alias("pB"))
+    d = r_.join(b_, on="point_id").with_columns(
+        (pl.col("x") > -pl.col("r") * pl.col("tau")).alias("bind")
+    )
+    rng = np.random.default_rng(0)
+    recs: list[dict[str, Any]] = []
+    for lo, hi in OFFX_BANDS:
+        s = d.filter((pl.col("x") > lo) & (pl.col("x") <= hi) & (pl.col("x") != 0))
+        if lo < 0 and hi == 0:
+            s = s.filter(pl.col("bind"))
+        for i in rng.choice(s.height, size=min(40, s.height), replace=False):
+            p = s.row(int(i), named=True)
+            bound = max(math.exp(p["x"]) - math.exp(-p["r"] * p["tau"]), 0.0)
+            recs.append(
+                {
+                    "band": f"({lo}, {hi}]", "point_id": p["point_id"], "x": p["x"],
+                    "c_b": _c_b(p, CB_NODES), "model_R": p["p_u"] - p["pay"],
+                    "model_B": p["pB"] - p["pay"], "label": p["ref_u"] - p["pay"],
+                    "need": bound - p["pay"],
+                }
+            )  # fmt: skip
+    pl.DataFrame(recs).write_parquet(out)
+    print(f"off-x0 c_b: {len(recs)} rows", flush=True)
+
+
+def _kgamma_jump_stage(force: bool) -> None:
+    """The c_b second-derivative jump at the strike against -2r/nu, for the worst-KGamma vectors."""
+    out = EVAL / "kgamma_jump.json"
+    if out.exists() and not force:
+        return
+    h = 0.002
+    res: list[dict[str, Any]] = []
+    r_all, b_all = _rows("R_final"), _rows("B_final")
+    for vec in NEG_KG_VECTORS:
+        pid = f"validation-headline-{vec}-s14"
+        sub = r_all.filter(pl.col("point_id").str.starts_with(pid) & (pl.col("x").abs() <= 0.09))
+        subb = b_all.filter(pl.col("point_id").str.starts_with(pid) & (pl.col("x").abs() <= 0.09))
+        sub, subb = sub.sort("x"), subb.sort("x")
+        if sub.height == 0:
+            continue
+        p = sub.row(0, named=True)
+        c0 = _c_b({**p, "x": 0.0}, CB_NODES)
+        cp = [_c_b({**p, "x": k * h}, CB_NODES) for k in (1, 2)]
+        cm = [_c_b({**p, "x": -k * h}, CB_NODES) for k in (1, 2)]
+        cxx_p, cxx_m = (c0 - 2 * cp[0] + cp[1]) / h**2, (c0 - 2 * cm[0] + cm[1]) / h**2
+        cx_p = (cp[0] - c0) / h
+        x0 = sub.filter(pl.col("x") == 0)
+        x0b = subb.filter(pl.col("x") == 0)
+        res.append(
+            {
+                "vector": vec, "r": p["r"], "nu": p["nu"], "tau": p["tau"],
+                "pred_jump_minus_2r_over_nu": -2 * p["r"] / p["nu"],
+                "c_b_cxx_left": cxx_m, "c_b_cxx_right": cxx_p, "measured_jump": cxx_p - cxx_m,
+                "c_b_kgamma_left": cxx_m - cx_p, "c_b_kgamma_right": cxx_p - cx_p,
+                "c_b_kgamma_midpoint": 0.5 * (cxx_m + cxx_p) - cx_p,
+                "model_kgamma_x0_R": float(x0["p_k_gamma"][0]),
+                "model_kgamma_x0_B": float(x0b["p_k_gamma"][0]),
+                "label_kgamma_x0": float(x0["ref_k_gamma"][0]),
+            }
+        )  # fmt: skip
+    _write_json(out, res)
+    print(f"kgamma jump: {len(res)} vectors", flush=True)
+
+
+def _slide8_stage(prod: Path, force: bool) -> None:
+    """Plan section 4 stress suite: the accepted slide-8 rows, R and B at `final`."""
+    from deep_svm.labeling import read_grid_labels
+    from deep_svm.train.evaluate import model_from_checkpoint, predict
+
+    out = EVAL / "slide8.parquet"
+    if out.exists() and not force:
+        return
+    lab = read_grid_labels(ROOT / "data/a02_labels", "slide8")
+    keep = ["point_id", "kappa", "theta", "sigma", "rho", "r", "x", "nu", "tau"]
+    frame = lab.select(
+        *keep, *[pl.col(o).alias(f"ref_{o}") for o in OUTPUTS],
+        *[pl.col(f"{o}_status").alias(f"st_{o}") for o in OUTPUTS],
+    )  # fmt: skip
+    for run in RUNS:
+        model, _ = model_from_checkpoint(_ckpt(prod, run, "final"))
+        pred = predict(model, lab, 4096)
+        frame = frame.with_columns(*[pred[o].alias(f"{run}__{o}") for o in OUTPUTS])
+    frame.write_parquet(out)
+    print(f"slide8: {frame.height} rows", flush=True)
+
+
+def cmd_regen_figure(prod: Path) -> None:
+    """Gate B condition 1 for plots: re-run the final headline evals WITH --figure and compare."""
+    for run in RUNS:
+        out = EVAL / "regen_fig" / run / "final" / "headline"
+        if not (out / "scorecard_headline.json").exists():
+            args = ["eval", "--checkpoint", str(_ckpt(prod, run, "final")), "--grid", "headline"]
+            _run_cli([*args, "--figure", "--out", str(out)])
+            print(f"regen with figure {run} done", flush=True)
+
+
+def _regen_figure_summary() -> dict[str, Any]:
+    import matplotlib.image as mpimg
+
+    out: dict[str, Any] = {}
+    for run in RUNS:
+        a = EVAL / run / "final" / "headline"
+        b = EVAL / "regen_fig" / run / "final" / "headline"
+        ca, cb = (
+            _read_json(a / "scorecard_headline.json"),
+            _read_json(b / "scorecard_headline.json"),
+        )
+        for c in (ca, cb):
+            c.pop("seconds", None)
+            c.pop("figure", None)
+        pa, pb = mpimg.imread(a / "smoke_headline.png"), mpimg.imread(b / "smoke_headline.png")
+        same_shape = pa.shape == pb.shape
+        out[run] = {
+            "scorecard_identical": ca == cb,
+            "png_shape": list(pa.shape),
+            "png_shape_equal": same_shape,
+            "png_max_abs_pixel_difference": float(np.abs(pa - pb).max()) if same_shape else None,
+            "png_decoded_arrays_identical": bool(same_shape and np.array_equal(pa, pb)),
+            "png_file_bytes_identical": (a / "smoke_headline.png").read_bytes()
+            == (b / "smoke_headline.png").read_bytes(),
+            "compared": "decoded pixel arrays (matplotlib.image.imread), not file bytes",
+            "same_machine_only": "no cross-platform comparison is made or implied",
+        }
+    return out
+
+
+def _br_range(paired: dict[str, Any], cards: dict[str, Any]) -> dict[str, Any]:
+    """Range of the B/R ratio over every scored slice (not a production/pilot ratio)."""
+    out: dict[str, Any] = {}
+    for label, stages in (("final", ("final",)), ("both_stages", STAGES)):
+        for metric in ("mae", "max"):
+            vals: list[tuple[float, str]] = []
+            for stage in stages:
+                for grid in GRIDS:
+                    for sname, per in paired[f"{stage}/{grid}"].items():
+                        if sname.removesuffix("_excl_x0") not in TABLE_SLICES:
+                            continue
+                        for o, r in per.items():
+                            if r[metric] is not None:
+                                vals.append((r[metric], f"{stage}/{grid}/{sname}/{o}"))
+            lo, hi = min(vals), max(vals)
+            out[f"{label}_{metric}"] = {
+                "min": lo[0], "min_at": lo[1], "max": hi[0], "max_at": hi[1], "n": len(vals),
+            }  # fmt: skip
+    return out
+
+
+def _cb_null_baselines() -> dict[str, Any]:
+    """Is the model near c_b only because c_b is nearly r*tau/2? Null proxy, partial correlation."""
+    cb = pl.read_parquet(EVAL / "cb_x0.parquet")
+    out: dict[str, Any] = {}
+    for name in NAMES:
+        d = _rows(name).join(cb, on="point_id", how="inner")
+        m, c = d["p_u"].to_numpy(), d["c_b"].to_numpy()
+        r, t = d["r"].to_numpy(), d["tau"].to_numpy()
+        proxy = r * t / 2
+        design = np.c_[r * t, (r * t) ** 2, r * t * t, np.ones_like(t)]
+
+        def resid(y: np.ndarray, design: np.ndarray = design) -> np.ndarray:
+            return y - design @ np.linalg.lstsq(design, y, rcond=None)[0]
+
+        out[name] = {
+            "proxy_r_tau_over_2_mean_abs_model_minus_proxy": float(np.abs(m - proxy).mean()),
+            "proxy_r_tau_over_2_corr_with_model": float(np.corrcoef(m, proxy)[0, 1]),
+            "c_b_mean_abs_model_minus_c_b": float(np.abs(m - c).mean()),
+            "corr_c_b_with_r_tau": float(np.corrcoef(c, r * t)[0, 1]),
+            "partial_corr_model_c_b_given_r_tau_poly": float(np.corrcoef(resid(m), resid(c))[0, 1]),
+            "poly": "r*tau, (r*tau)^2, r*tau^2, constant",
+        }
+    return out
+
+
+def _offx_summary() -> dict[str, Any]:
+    d = pl.read_parquet(EVAL / "offx_cb.parquet").with_columns(
+        (pl.col("c_b") < pl.col("need")).alias("c_b_breach"),
+        (pl.col("model_R") < pl.col("need")).alias("R_breach"),
+        (pl.col("model_B") < pl.col("need")).alias("B_breach"),
+        (pl.col("label") < pl.col("need")).alias("label_breach"),
+    )
+    bands = d.group_by("band", maintain_order=True).agg(
+        pl.len().alias("rows"),
+        pl.col("c_b_breach").mean().alias("c_b_breach_rate"),
+        pl.col("R_breach").mean().alias("R_breach_rate"),
+        pl.col("B_breach").mean().alias("B_breach_rate"),
+        pl.col("label_breach").mean().alias("label_breach_rate"),
+        (pl.col("model_R") - pl.col("c_b")).abs().mean().alias("mean_abs_R_minus_c_b"),
+        (pl.col("label") - pl.col("c_b")).abs().mean().alias("mean_abs_label_minus_c_b"),
+        pl.col("label").mean().alias("mean_label_time_value"),
+        pl.col("c_b").mean().alias("mean_c_b"),
+        pl.col("need").mean().alias("mean_need"),
+    )
+    m, mb = d["model_R"].to_numpy(), d["model_B"].to_numpy()
+    c, lab = d["c_b"].to_numpy(), d["label"].to_numpy()
+    return {
+        "rows": d.height,
+        "bands": bands.to_dicts(),
+        "overall": {
+            "mean_abs_R_minus_c_b": float(np.abs(m - c).mean()),
+            "corr_R_c_b": float(np.corrcoef(m, c)[0, 1]),
+            "mean_abs_B_minus_c_b": float(np.abs(mb - c).mean()),
+            "corr_B_c_b": float(np.corrcoef(mb, c)[0, 1]),
+            "mean_abs_R_minus_label": float(np.abs(m - lab).mean()),
+            "mean_abs_B_minus_label": float(np.abs(mb - lab).mean()),
+        },
+        "note": "40 accepted rows per band (tau > 0.05, x != 0), seed 0; "
+        f"{CB_NODES}-node quadrature; breach = time value below the discounted-bound need",
+    }
+
+
+def _neg_gamma_by_band() -> dict[str, Any]:
+    """Sign count of model KGamma by |x| band, all rows and with |KGamma| > 1e-3."""
+    out: dict[str, Any] = {}
+    bands = (
+        ("|x|<=0.05", pl.col("x").abs() <= 0.05),
+        ("0.05<|x|<=0.5", (pl.col("x").abs() > 0.05) & (pl.col("x").abs() <= 0.5)),
+        ("0.5<|x|<=1", (pl.col("x").abs() > 0.5) & (pl.col("x").abs() <= 1.0)),
+        ("|x|>1", pl.col("x").abs() > 1.0),
+    )
+    for name in ("R_final", "B_final", "pilot_R_final", "pilot_B_final"):
+        d = _rows(name).filter((pl.col("tau") > 0) & (pl.col("st_k_gamma") == "accepted"))
+        per: dict[str, Any] = {}
+        for bname, m in bands:
+            s = d.filter(m)
+            big = s.filter(pl.col("p_k_gamma").abs() > 1e-3)
+            per[bname] = {
+                "rows": s.height,
+                "neg_frac": float((s["p_k_gamma"] < 0).mean()),  # type: ignore[arg-type]
+                "median_abs_k_gamma": float(s["p_k_gamma"].abs().median()),  # type: ignore[arg-type]
+                "median_abs_label_k_gamma": float(s["ref_k_gamma"].abs().median()),  # type: ignore[arg-type]
+                "rows_abs_gt_1e-3": big.height,
+                "neg_frac_among_abs_gt_1e-3": float((big["p_k_gamma"] < 0).mean())  # type: ignore[arg-type]
+                if big.height
+                else None,
+                "neg_count_abs_gt_1e-3": int((big["p_k_gamma"] < 0).sum()),
+            }
+        all_ = d.filter(pl.col("p_k_gamma").abs() > 1e-3)
+        per["all"] = {
+            "rows": d.height,
+            "neg_frac": float((d["p_k_gamma"] < 0).mean()),  # type: ignore[arg-type]
+            "rows_abs_gt_1e-3": all_.height,
+            "neg_count_abs_gt_1e-3": int((all_["p_k_gamma"] < 0).sum()),
+            "neg_frac_among_abs_gt_1e-3": float((all_["p_k_gamma"] < 0).mean()),  # type: ignore[arg-type]
+        }
+        out[name] = per
+    for name in ("R_final", "B_final"):
+        d = _rows(name).filter(pl.col("tau") > 0)
+        big = d.filter(pl.col("p_k_gamma") < -1.0)
+        out[name]["rows_kgamma_below_minus_1"] = {
+            "count": big.height,
+            "x_values": sorted({round(v, 4) for v in big["x"].to_list()}),
+            "vectors": big["vector"].n_unique(),
+            "rows_by_x": {
+                f"{k:g}": int(v) for k, v in big.group_by(pl.col("x").round(4)).len().iter_rows()
+            },
+            "tau_range": [float(big["tau"].min()), float(big["tau"].max())] if big.height else None,  # type: ignore[arg-type]
+            "nu_range": [float(big["nu"].min()), float(big["nu"].max())] if big.height else None,  # type: ignore[arg-type]
+        }
+    return out
+
+
+def _slide8_summary() -> dict[str, Any]:
+    d = pl.read_parquet(EVAL / "slide8.parquet")
+    out: dict[str, Any] = {"rows": d.height}
+    status: dict[str, Any] = {}
+    for o in OUTPUTS:
+        status[o] = {k: int(v) for k, v in d.group_by(f"st_{o}").len().iter_rows()}
+    out["label_status"] = status
+    out["tau_zero_rows"] = int((d["tau"] == 0).sum())
+    out["feller_failing_rows_accepted_u"] = int(
+        d.filter(
+            (pl.col("st_u") == "accepted")
+            & (2 * pl.col("kappa") * pl.col("theta") - pl.col("sigma") ** 2 <= 0)
+        ).height
+    )
+    for o in OUTPUTS:
+        s = d.filter((pl.col(f"st_{o}") == "accepted") & (pl.col("tau") > 0))
+        eR = (s[f"R__{o}"] - s[f"ref_{o}"]).abs()
+        eB = (s[f"B__{o}"] - s[f"ref_{o}"]).abs()
+        out[o] = {
+            "rows": s.height,
+            "mae_R": float(eR.mean()), "mae_B": float(eB.mean()),  # type: ignore[arg-type]
+            "ratio_B_over_R": float(eB.mean() / eR.mean()),  # type: ignore[arg-type]
+            "max_R": float(eR.max()), "max_B": float(eB.max()),  # type: ignore[arg-type]
+            "rmse_R": float((eR**2).mean() ** 0.5), "rmse_B": float((eB**2).mean() ** 0.5),  # type: ignore[arg-type]
+            "frac_B_smaller": float((eB < eR).mean()),  # type: ignore[arg-type]
+            "zero_predictor_mae": float(s[f"ref_{o}"].abs().mean()),  # type: ignore[arg-type]
+        }  # fmt: skip
+    return out
+
+
+def _a1_pilot_vs_production(b03: dict[str, Any]) -> dict[str, Any]:
+    """Adam-phase agreement: max |J - 1| at adam_end, pilot (CPU) against production (CUDA)."""
+    cur = _jump_summary()
+    return {
+        k: {
+            "pilot": b03["a1_jump"][k]["max_abs_J_minus_1"],
+            "production": cur[k]["max_abs_J_minus_1"],
+        }
+        for k in ("R_adam_end", "B_adam_end", "R_final", "B_final")
+    }
+
+
+def cmd_extras(prod: Path, pilot: Path, force: bool) -> None:
+    _cb_stage(force)
+    _stress_stage(prod, pilot, force)
+    _offx_stage(force)
+    _kgamma_jump_stage(force)
+    _slide8_stage(prod, force)
+
+
 def cmd_summarize() -> None:
     cards: dict[str, Any] = {}
     for run in RUNS:
@@ -1161,6 +1510,8 @@ def cmd_summarize() -> None:
         for stage in STAGES:
             frame = pl.read_parquet(EVAL / "rows" / f"{run}_{stage}_dense_strike.parquet")
             dense[f"{run}/{stage}"] = dense_strike_contamination(frame)
+            if stage == "adam_end":  # evidence size: the per-x curve is kept for `final` only
+                dense[f"{run}/{stage}"].pop("median_e_by_x")
     b03 = _read_json(B03_EVIDENCE)
     evidence = {
         "label": LABEL,
@@ -1181,6 +1532,14 @@ def cmd_summarize() -> None:
         "worst_price_rows_headline": {n: _worst_rows(n) for n in NAMES},
         "pilot_vs_production": _pilot_vs_production(cards, b03),
         "stress_b02_points": _stress(),
+        "stress_slide8": _slide8_summary(),
+        "regen_with_figure": _regen_figure_summary(),
+        "br_ratio_range": _br_range(_paired_scorecards(cards), cards),
+        "c_b_null_baselines": _cb_null_baselines(),
+        "c_b_off_x0": _offx_summary(),
+        "kgamma_jump_at_strike": _read_json(EVAL / "kgamma_jump.json"),
+        "negative_gamma_by_abs_x": _neg_gamma_by_band(),
+        "a1_adam_end_pilot_vs_production": _a1_pilot_vs_production(b03),
         "training_record": _training_record(),
         "cost": _cost(),
     }
@@ -1655,6 +2014,115 @@ def _cost_tables(ev: dict[str, Any]) -> None:
     print("compute units: " + json.dumps(ev["cost"]["compute_units"]) + "\n")
 
 
+def _review_tables(ev: dict[str, Any]) -> None:
+    print("### B/R ratio range over all scored slices\n")
+    print(json.dumps(ev["br_ratio_range"], indent=1) + "\n")
+    print("### Regeneration with figure\n")
+    print(json.dumps(ev["regen_with_figure"], indent=1) + "\n")
+    print("### A1 adam_end, pilot vs production\n")
+    print(json.dumps(ev["a1_adam_end_pilot_vs_production"]) + "\n")
+    print("### c_b null baselines (x = 0)\n")
+    rows = [
+        [n, _g(v["c_b_mean_abs_model_minus_c_b"]),
+         _g(v["proxy_r_tau_over_2_mean_abs_model_minus_proxy"]),
+         _g(v["proxy_r_tau_over_2_corr_with_model"], ".4f"), _g(v["corr_c_b_with_r_tau"], ".4f"),
+         _g(v["partial_corr_model_c_b_given_r_tau_poly"], ".4f")]
+        for n, v in ev["c_b_null_baselines"].items()
+    ]  # fmt: skip
+    hdr = ["model", "mean abs(m - c_b)", "mean abs(m - r tau/2)", "corr(m, r tau/2)"]
+    print(_md([*hdr, "corr(c_b, r tau)", "partial corr(m, c_b)"], rows))
+    o = ev["c_b_off_x0"]
+    print("### c_b off x = 0 (280 sampled rows)\n")
+    print(json.dumps(o["overall"]) + "\n")
+    rows = [
+        [b["band"], str(b["rows"]), _g(b["c_b_breach_rate"], ".3f"), _g(b["R_breach_rate"], ".3f"),
+         _g(b["B_breach_rate"], ".3f"), _g(b["label_breach_rate"], ".3f"),
+         _g(b["mean_abs_R_minus_c_b"]), _g(b["mean_abs_label_minus_c_b"]),
+         _g(b["mean_label_time_value"], ".4f"), _g(b["mean_c_b"], ".4f"), _g(b["mean_need"], ".4f")]
+        for b in o["bands"]
+    ]  # fmt: skip
+    hdr = ["x band", "rows", "c_b breach", "R breach", "B breach", "label breach"]
+    print(_md([*hdr, "abs(R-c_b)", "abs(label-c_b)", "label tv", "c_b", "need"], rows))
+    print("### KGamma jump of c_b at the strike\n")
+    rows = [
+        [v["vector"], _g(v["r"], ".3f"), _g(v["nu"], ".4f"), _g(v["tau"], ".3f"),
+         _g(v["pred_jump_minus_2r_over_nu"], ".2f"), _g(v["measured_jump"], ".2f"),
+         _g(v["c_b_kgamma_midpoint"], ".2f"), _g(v["model_kgamma_x0_R"], ".2f"),
+         _g(v["model_kgamma_x0_B"], ".2f"), _g(v["label_kgamma_x0"], ".2f")]
+        for v in ev["kgamma_jump_at_strike"]
+    ]  # fmt: skip
+    hdr = ["vector s14", "r", "nu", "tau", "-2r/nu", "measured c_xx jump", "c_b KG midpoint"]
+    print(_md([*hdr, "model KG R", "model KG B", "label KG"], rows))
+    print("### Negative-Gamma by |x| band (final)\n")
+    rows = []
+    for name, per in ev["negative_gamma_by_abs_x"].items():
+        for b, v in per.items():
+            if b == "rows_kgamma_below_minus_1":
+                continue
+            rows.append(
+                [name, b, str(v["rows"]), _g(v["neg_frac"], ".3f"),
+                 _g(v.get("median_abs_k_gamma"), ".2e"),
+                 str(v["rows_abs_gt_1e-3"]), _g(v["neg_frac_among_abs_gt_1e-3"], ".3f"),
+                 str(v["neg_count_abs_gt_1e-3"])]
+            )  # fmt: skip
+    hdr = ["model", "band", "rows", "neg frac", "median abs KG", "rows abs KG>1e-3"]
+    print(_md([*hdr, "neg frac among them", "neg count among them"], rows))
+    for name in ("R_final", "B_final"):
+        print(
+            name
+            + " KG < -1: "
+            + json.dumps(ev["negative_gamma_by_abs_x"][name]["rows_kgamma_below_minus_1"])
+            + "\n"
+        )
+    print("### Stress: B02 audit set groups (MAE, final R / B)\n")
+    sx = ev["stress_b02_points"]
+    print(
+        f"points {sx['points']}, inside Table I box {sx['inside_table_I_box']}, "
+        f"outside {sx['outside_table_I_box']}, inconclusive {sx['inconclusive_points']}\n"
+    )
+    for o_ in OUTPUTS:
+        rows = [
+            [g, str(per["points"]),
+             f"{_g(per['R_final'][o_]['mae'])} / {_g(per['B_final'][o_]['mae'])}",
+             _g(_ratio(per["B_final"][o_]["mae"], per["R_final"][o_]["mae"]), ".3f")]
+            for g, per in sx["groups"].items()
+        ]  # fmt: skip
+        print(o_ + "\n\n" + _md(["group", "n", "MAE R / B", "B/R"], rows))
+    print("### Slide-8 stress suite (accepted rows, final)\n")
+    s8 = ev["stress_slide8"]
+    print(
+        json.dumps(
+            {
+                k: s8[k]
+                for k in ("rows", "label_status", "tau_zero_rows", "feller_failing_rows_accepted_u")
+            }
+        )
+        + "\n"
+    )
+    rows = [
+        [o_, str(s8[o_]["rows"]), _g(s8[o_]["mae_R"]), _g(s8[o_]["mae_B"]),
+         _g(s8[o_]["ratio_B_over_R"], ".3f"), _g(s8[o_]["max_R"]), _g(s8[o_]["max_B"]),
+         _g(s8[o_]["frac_B_smaller"], ".3f"), _g(s8[o_]["zero_predictor_mae"])]
+        for o_ in OUTPUTS
+    ]  # fmt: skip
+    print(
+        _md(
+            [
+                "output",
+                "rows",
+                "MAE R",
+                "MAE B",
+                "B/R",
+                "max R",
+                "max B",
+                "B smaller",
+                "zero-predictor MAE",
+            ],
+            rows,
+        )
+    )
+
+
 def cmd_tables() -> None:
     ev = _read_json(EVIDENCE)
     print(f"## {ev['label']}\n")
@@ -1666,6 +2134,7 @@ def cmd_tables() -> None:
     _compare_tables(ev)
     _training_tables(ev)
     _cost_tables(ev)
+    _review_tables(ev)
 
 
 # -------------------------------------------------------------------------------- entry
@@ -1682,6 +2151,7 @@ def main() -> None:
             "rows",
             "pilot-rows",
             "extras",
+            "regen-figure",
             "summarize",
             "tables",
         ),  # fmt: skip
@@ -1690,7 +2160,7 @@ def main() -> None:
     p.add_argument("--pilot-dir", type=Path, help="data/b01_pilot of the main checkout (read-only)")
     p.add_argument("--force", action="store_true", help="recompute outputs that already exist")
     args = p.parse_args()
-    needs_prod = ("collect", "evals", "jumps", "rows", "extras")
+    needs_prod = ("collect", "evals", "jumps", "rows", "extras", "regen-figure")
     if args.stage in needs_prod and args.prod_dir is None:
         p.error(f"{args.stage} needs --prod-dir")
     if args.stage in ("pilot-rows", "extras") and args.pilot_dir is None:
@@ -1707,6 +2177,8 @@ def main() -> None:
         cmd_pilot_rows(args.pilot_dir, args.force)
     elif args.stage == "extras":
         cmd_extras(args.prod_dir, args.pilot_dir, args.force)
+    elif args.stage == "regen-figure":
+        cmd_regen_figure(args.prod_dir)
     elif args.stage == "summarize":
         cmd_summarize()
     else:
