@@ -11,6 +11,10 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
+## 0.3.0rc4 · pre-release on `epic/phase-b` (2026-12-21)
+
+The pin for the full-length V2-B run (Q-B03) on Colab, plus the V2 pilot evaluation (B05M). Training numerics are unchanged from 0.3.0rc1; `baseline_r` and `baseline_b` fingerprints are unchanged.
+
 - **Config and tooling.** B10: `config/baseline_b_bs.yaml`, the V2-B production run (Q-B03): `baseline_b.yaml` with
   `model.base: black_scholes` and nothing else changed; a test pins that and the unchanged `baseline_b` fingerprint. The
   Colab train driver now finds uv on `PATH` (Colab installs it in `/usr/local/bin`) instead of reinstalling it on every

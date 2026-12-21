@@ -3,7 +3,7 @@
 # Success criterion (docs/campaigns/2026-12-phase-b/QUESTIONS.md Q-B03, option 1):
 #   - beat the bare Black-Scholes base off the money (headline price, Delta and K-Gamma);
 #   - stay accurate at the money.
-# tests/test_pilot_configs.py enforces that it differs from baseline_b.yaml only in model.base (parsed YAML).
+# tests/test_colab_train_driver.py enforces that it differs from baseline_b.yaml only in model.base (parsed YAML).
 # Phase B baseline (B warp). baseline_r.yaml and baseline_b.yaml MUST differ in the x warp
 # line only (plan section 3: one controlled comparison); tests/test_training_smoke.py enforces it.
 # Sizes and schedule: plan section 3 / A4-A6. 200,000 interior, 4,096 ATM, 2,048 boundary pools;
