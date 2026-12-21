@@ -19,7 +19,7 @@ cell 2, and cell 3 trains, syncs the whole run directory to Drive, verifies, wri
 logic is plain functions plus a `ColabHooks` class (GPU, network, `google.colab`), so the tests load cells 2-3 by path and
 substitute fakes. Also: four seed configs, `scripts/fetch_colab_runs.sh`, the §10 workflow in `docs/BOUCHET_HPC.md`, a
 CHANGELOG bullet, and the two B08 leftovers (`run.py` help says section 6; the preflight driver resolves its tag with
-`git ls-remote`, default `v0.3.0rc2`, no hardcoded SHA).
+`git ls-remote`, default `v0.3.0rc3`, no hardcoded SHA).
 
 ## 2. Definition of Done
 
@@ -42,7 +42,7 @@ PASS  pytest        119.0s
 
 ## 4. Measurements
 
-**Cell layout.** `# ===== CELL 1` mount alone, then a writable check on `MyDrive`. `# ===== CELL 2` `TAG="v0.3.0rc2"`, `RUNS` (the two
+**Cell layout.** `# ===== CELL 1` mount alone, then a writable check on `MyDrive`. `# ===== CELL 2` `TAG="v0.3.0rc3"`, `RUNS` (the two
 seed-17 baselines), `DRIVE_DIR=/content/drive/MyDrive/deep-svm-runs/<TAG>/`, `CHUNK=65536`, `AUTO_STOP=True`, `KEEP="all"`.
 `# ===== CELL 3` helpers, then `execute(...)` behind `if __name__ == "__main__"`.
 
@@ -86,8 +86,8 @@ B `cf57ec5b` (s17), `1323cc15` (s29), `ebecbf02` (s43). All six differ.
   flushing and cannot be followed by a re-read. The Mac fetch re-verifies everything from Drive independently.
 - Training uses `uv run --frozen --no-sync python run.py train ...` (the preflight-proven form after `uv sync --locked`), not
   bare `uv run`; same environment, no re-resolve.
-- `TAG` defaults to `v0.3.0rc2`, which has no seed-29/43 configs; a tag cut after this merge is needed to run them (the driver
-  refuses before training if a config is missing from the tag).
+- `TAG` defaults to `v0.3.0rc3`, the tag this release will be cut as (the orchestrator bumps pyproject after merge; Kieran tags). Until it exists the driver cannot clone it; `v0.3.0rc2` has no seed-29/43 configs (the driver
+  refuses before training if a config is missing from the tag). The fetch script now refuses DEST under ~/Documents, ~/Desktop, Mobile Documents or Library/CloudStorage (resolved path).
 - Disk: about 5 GB per run on Drive, plus the same on the VM's local disk during the run (Colab A100 disk is ample).
 - The throttled log is one training line a minute; the full output is in `<run>/train.log` on Drive.
 

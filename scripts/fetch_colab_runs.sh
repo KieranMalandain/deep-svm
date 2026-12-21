@@ -6,8 +6,9 @@
 # SRC   the DRIVE_DIR folder as seen on the Mac: Google Drive for desktop
 #       (~/Library/CloudStorage/GoogleDrive-<you>/My Drive/deep-svm-runs/<TAG>) or an unzipped Drive download.
 #       It must contain MANIFEST.json (written by scripts/colab_train_notebook.py after its own verify).
-# DEST  default ~/deep-svm-runs/colab/<tag from the manifest>. It must be OUTSIDE iCloud (checkpoints are
-#       about 5 GB per run and iCloud would sync and evict them). Existing files are only overwritten when they differ.
+# DEST  default ~/deep-svm-runs/colab/<tag from the manifest>. It must be a plain local folder, resolved
+#       with symlinks followed and refused under ~/Documents, ~/Desktop, Mobile Documents or Library/CloudStorage
+#       (checkpoints are about 5 GB per run and a sync folder would upload and evict them). Existing files are only overwritten when they differ.
 #
 # Every file in the manifest is checked (sha256, then size) in DEST after the copy; a missing or differing file
 # fails the script (exit 1). Files in DEST that the manifest does not list are reported, not deleted. Nothing is
@@ -24,10 +25,15 @@ tag="$(python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["
 [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "unsafe tag in manifest: $tag" >&2; exit 3; }
 
 dest="${2:-$HOME/deep-svm-runs/colab/$tag}"
-case "$dest" in
-  *"/Mobile Documents/"*|*"/iCloud"*) echo "refusing DEST inside iCloud: $dest" >&2; exit 2 ;;
-esac
+# DEST must be a plain local folder: resolve it first (relative paths, symlinks) and refuse sync folders.
+# Documents and Desktop are iCloud-synced on this Mac; Drive for desktop (CloudStorage) is a sync folder too.
 mkdir -p "$dest"
+dest="$(cd "$dest" && pwd -P)"
+home="$(cd "$HOME" && pwd -P)"
+case "$dest" in
+  "$home/Documents"|"$home/Documents/"*|"$home/Desktop"|"$home/Desktop/"*|*"/Mobile Documents/"*|*"/Library/CloudStorage/"*)
+    echo "refusing DEST inside a synced folder (iCloud Documents/Desktop, Mobile Documents, CloudStorage): $dest" >&2; exit 2 ;;
+esac
 
 echo "fetching $src -> $dest (tag $tag)"
 rsync -a --partial "$src"/ "$dest"/

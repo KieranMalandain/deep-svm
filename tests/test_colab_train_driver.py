@@ -477,7 +477,21 @@ def test_fetch_copies_verifies_and_refuses_a_corrupt_or_unverified_folder(tmp_pa
     bad = _fetch(src, dest, home)
     assert bad.returncode == 1 and "VERIFY FAILED" in bad.stderr
     # iCloud destinations are refused
-    assert _fetch(src, home / "Library/Mobile Documents/x", home).returncode == 2
+    src_victim.write_bytes(data)  # repair the source so the rest can succeed
+    for bad_dest in (
+        "Library/Mobile Documents/x",
+        "Documents/runs",
+        "Desktop/runs",
+        "Library/CloudStorage/GoogleDrive-a@b.c/runs",
+    ):
+        assert _fetch(src, home / bad_dest, home).returncode == 2, bad_dest
+    (home / "elsewhere").mkdir()
+    (home / "link").symlink_to(home / "Documents")  # a symlink into Documents cannot dodge it
+    (home / "Documents").mkdir(exist_ok=True)
+    assert _fetch(src, home / "link" / "runs", home).returncode == 2
+    assert (
+        _fetch(src, home / "Documents/../elsewhere/ok", home).returncode == 0
+    )  # resolved: allowed
     # an unverified manifest is refused outright
     m = json.loads((src / "MANIFEST.json").read_text())
     m["all_verified"] = False

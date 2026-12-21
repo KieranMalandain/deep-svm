@@ -315,7 +315,7 @@ lead, requeue) are not meaningful there; P9 (SIGUSR1) still runs.
 
 **Pin the tag.** Production runs from a pinned tag on the epic: `v0.3.0rc2` (`636b883`) has a clean `PREFLIGHT GO` on a Colab
 A100 (driver 580.82.07, torch 2.16.0+cu132, chunk 65,536, 2026-12-21; [B06C result](campaigns/2026-12-phase-b/results/B06C_result.md)).
-Both drivers take the tag from a `TAG` setting; it must contain every config you run (the seed-29/43 configs exist only from the first tag cut after B09). A dirty clone
+Both drivers take the tag from a `TAG` setting (default `v0.3.0rc3`, the first tag with the training driver and the seed-29/43 configs); it must contain every config you run. A dirty clone
 is refused by P0 (NO-GO), by design. The final `v0.3.0` goes on `main` at Gate B.
 
 **Cost.** A full R or B run is about 36 min and about 5.7 compute units at 1.10 closures per L-BFGS iteration (at 6.2 it would
@@ -353,7 +353,7 @@ then `colab ssh -s b06c -- CMD`, and always `colab stop`.
 7. **Fetch to the Mac** (outside iCloud, B05 evaluates from here):
    `scripts/fetch_colab_runs.sh "$HOME/Library/CloudStorage/GoogleDrive-<you>/My Drive/deep-svm-runs/<TAG>"` (or an unzipped
    Drive download). It copies to `~/deep-svm-runs/colab/<TAG>/` and verifies every sha256 and size against `MANIFEST.json`;
-   it refuses a manifest whose `all_verified` is not true, and any destination inside iCloud. Existing extra files are kept.
+   it refuses a manifest whose `all_verified` is not true, and any destination (resolved) under `~/Documents`, `~/Desktop`, `Mobile Documents` or `Library/CloudStorage`: use a plain local folder. Existing extra files are kept.
 8. **Evaluate on the Mac** with `run.py eval` on the fetched run directories; labels stay on the Mac.
 
 Not verifiable off Colab (record the first real run): the exact behaviour of `drive.flush_and_unmount()` and

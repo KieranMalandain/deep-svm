@@ -63,9 +63,9 @@ _probe.unlink()
 print("Drive is mounted and writable:", os.listdir("/content/drive/MyDrive")[:5])
 
 # ===== CELL 2: settings. Edit by hand, then run. =====
-# TAG: a pinned tag of the PUBLIC repo that contains every config in RUNS. v0.3.0rc2 has the seed-17 baselines
-# (clean PREFLIGHT GO on a Colab A100); the seed-29/43 configs exist only from the first tag cut after B09.
-TAG = "v0.3.0rc2"
+# TAG: a pinned tag of the PUBLIC repo that contains every config in RUNS. v0.3.0rc3 is the first tag with this
+# driver and the seed-29/43 configs (v0.3.0rc2 has only the seed-17 baselines; it had the clean PREFLIGHT GO).
+TAG = "v0.3.0rc3"
 # RUNS: committed config paths, relative to the repo root, run in this order. Each needs a distinct file name.
 RUNS = ["config/baseline_r.yaml", "config/baseline_b.yaml"]
 # DRIVE_DIR: everything is kept here (created if missing). One folder per TAG keeps results from mixing.
