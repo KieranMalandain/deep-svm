@@ -77,3 +77,19 @@ by the orchestrator; [`docs/findings/mac_pilot_2026-12-20.md`](../../findings/ma
 **Consequences (2026-12-21).**
 - The V2 pilots were built as B04M (merged, `297b0ee`) and launched on the Mac at 11:47 to `~/deep-svm-runs/b04m_pilot/`. B05M will evaluate them.
 - "Bouchet" in the answer above is superseded as the platform, not as the decision: Bouchet is still unreachable, so Phase B production runs on a Colab A100 from a pinned tag (B09 driver, then B05). The recipe is unchanged and the Eq. 10 pair is still what Gate B scores. See the [Phase B README](README.md).
+
+## Q-B03 · Carry a smooth base (V2-B) to a full-length CUDA run?
+
+**Status: OPEN.** **Raised:** 2026-12-21 by B05M. **Blocks:** nothing in Phase B (the Eq. 10 pair runs as planned). It decides whether a `black_scholes` run is added beside it.
+
+**Evidence** (B05M, PILOT: seed 17, warp B, L-BFGS cut at 500; [`docs/findings/v2_bases_pilot_2026-12-21.md`](../../findings/v2_bases_pilot_2026-12-21.md)):
+- At x = 0 the model's time value is 0.0103 (Eq. 10), 0.0102 (signed control), 0.1142 (V2-A ε 0.1), 0.1217 (V2-A ε 0.3) and 0.1185 (V2-B), against a label of 0.1198. ATM price MAE: 0.093, 0.093, 0.0076, 0.0035, 0.0020. The control matches Eq. 10, so the smooth base, not the signed head, is what closes the shortfall.
+- Costs against Eq. 10 on the headline grid: KΓ MAE 1.12× (V2-B), 1.99× (ε 0.3), 2.81× (ε 0.1); low-variance price 1.5× (V2-B); deep wings (|x| ≥ 1.5) go from error about 0 to MAE 5e-3 to 1e-2 (maxima 0.05 to 0.1); every new arm breaches the no-arbitrage lower bound on 29–51% of rows (Eq. 10: 31%).
+- The V2 runs were still improving at iteration 500; one seed, one warp.
+
+**Options:**
+1. **Add a V2-B run beside the Eq. 10 pair on the Colab A100** (proposed default; about 36 min and 7 credits). Gate B still scores Eq. 10; V2-B is labelled as a Phase C pull-forward.
+2. Keep Phase B to Eq. 10 only and revisit V2-B in Phase C with the full pilot grid (seeds, ε selection).
+3. Also run V2-A ε = 0.3 as a second arm.
+
+**Proposed default:** option 1, V2-B only. Kieran decides whether the KΓ and wing costs are acceptable for the plan.
