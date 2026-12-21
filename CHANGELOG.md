@@ -11,6 +11,11 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
+- **Tooling.** B09: `scripts/colab_train_notebook.py`, an unattended Colab training driver (Drive mount alone in cell 1, the whole
+  run directory incrementally copied to Drive, sha256 verify before `google.colab.runtime.unassign()`, resume and skip from
+  Drive), `scripts/fetch_colab_runs.sh` (Mac-side fetch verified against `MANIFEST.json`), seed-29/43 replicate configs
+  `config/baseline_{r,b}_s{29,43}.yaml` (differ from the baselines in `seed` only), and `colab_preflight_notebook.py` now
+  resolves its tag's commit with `git ls-remote`. `docs/BOUCHET_HPC.md` section 10 has the workflow. No `src/` change.
 - **Docs.** B08: documentation synced to git before the Colab production runs. Phase B production
   is on a Colab A100 from a pinned tag (Bouchet stays an option); `docs/BOUCHET_HPC.md` is now the
   GPU runbook for both; the Phase B task table, `PROJECT_STATE.md`, Q-B02's answer, `CLI.md`
