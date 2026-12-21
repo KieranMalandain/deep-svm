@@ -98,8 +98,8 @@ def _repo(tmp: Path, dirty: bool) -> tuple[Path, dict[str, str]]:
     shutil.copy(SCRIPT, repo / "scripts" / "pilot_mac.sh")
     (repo / "config").mkdir()
     (repo / ".gitignore").write_text("data/\n")  # as in the real repo: runs are not "dirt"
-    for k in "rb":
-        (repo / f"config/pilot_cpu_{k}.yaml").write_text("seed: 17\n")
+    for k in ("pilot_cpu_r", "pilot_cpu_b", *(f"pilot_v2_{n}" for n in V2)):
+        (repo / f"config/{k}.yaml").write_text("seed: 17\n")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp), "GIT_CONFIG_GLOBAL": "/dev/null"}
     for args in (
         ["init", "-q"],
@@ -210,7 +210,15 @@ def test_runs_list_dry_run_names_each_run_with_its_own_threads(tmp_path: Path):
 
 def test_bad_runs_are_refused_before_anything_starts(tmp_path: Path):
     repo, env = _repo(tmp_path, dirty=False)
-    for runs in ("onlyname", "a:x.yaml a:y.yaml", "a/b:x.yaml", "a:x:2:3"):
+    bad = (
+        "onlyname", "a:x.yaml a:y.yaml", "a/b:x.yaml", "a:x:2:3",
+        "a:config/pilot_v2_ctl.yaml:two",  # threads not an integer
+        "a:config/pilot_v2_ctl.yaml:0",  # zero threads
+        "a:config/missing.yaml",  # config must exist
+        "a:config/*.yaml",  # no glob expansion: the literal path does not exist
+        "a;b:config/pilot_v2_ctl.yaml",  # unsafe name
+    )  # fmt: skip
+    for runs in bad:
         done = _run(repo, {**env, "RUNS": runs})
         assert done.returncode == 2, (runs, done.stderr)
     assert not (tmp_path / "log.txt").exists() and not (repo / "data").exists()
@@ -244,3 +252,35 @@ def test_runs_list_starts_each_run_in_its_own_directory_then_stop_reaches_all(tm
         else:
             os.kill(pid, 9)
             raise AssertionError(f"pid {pid} survived SIGUSR1")
+
+
+def test_out_root_moves_every_run_and_stop_uses_the_same_path(tmp_path: Path):
+    repo, env = _repo(tmp_path, dirty=False)
+    out = tmp_path / "elsewhere"
+    default = _run(repo, {**env, "OUT_ROOT": str(out)}, "--dry-run")
+    assert default.returncode == 0, default.stderr
+    for k in "RB":
+        assert f"--out {out}/{k} " in default.stdout
+    runs = {**env, "OUT_ROOT": str(out), "RUNS": "ctl:config/pilot_v2_ctl.yaml"}
+    done = _run(repo, runs, "--dry-run")
+    assert f"--out {out}/ctl " in done.stdout and "data/b04m_pilot" not in done.stdout
+    # real start, then --stop with the same OUT_ROOT reaches the pid file there
+    started = _run(repo, {**runs, "THREADS": "1"})
+    assert started.returncode == 0, started.stderr
+    pidfile = out / "ctl/.train.pid"
+    for _ in range(100):
+        if pidfile.exists() and pidfile.read_text().strip():
+            break
+        time.sleep(0.1)
+    pid = int(pidfile.read_text())
+    stop = _run(repo, runs, "--stop")
+    assert "ctl: SIGUSR1" in stop.stdout and not (repo / "data").exists()
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(pid, 9)
+        raise AssertionError("survived SIGUSR1")

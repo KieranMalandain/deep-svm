@@ -29,6 +29,9 @@
 #                      task may hold 2). Changing it between a start and a resume changes only
 #                      the summation order inside BLAS, not the configuration fingerprint.
 #   PILOT_ROOT         run root (default data/b01_pilot, or data/b04m_pilot with RUNS)
+#   OUT_ROOT           run root outside the repo (e.g. off iCloud-synced ~/Documents); wins over
+#                      PILOT_ROOT. Runs go in $OUT_ROOT/<name>/ (the default pair in $OUT_ROOT/{R,B}/).
+#                      Give --stop and every resume the same OUT_ROOT.
 #   PILOT_CONFIG_DIR   directory holding pilot_cpu_{r,b}.yaml for the default pair (default config)
 set -euo pipefail
 
@@ -44,24 +47,35 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 THREADS="${THREADS:-4}"
 CONFIG_DIR="${PILOT_CONFIG_DIR:-config}"
 if [[ -n "${RUNS:-}" ]]; then
-  PILOT_ROOT="${PILOT_ROOT:-data/b04m_pilot}"
+  PILOT_ROOT="${OUT_ROOT:-${PILOT_ROOT:-data/b04m_pilot}}"
   run_list="$RUNS"
 else
-  PILOT_ROOT="${PILOT_ROOT:-data/b01_pilot}"
+  PILOT_ROOT="${OUT_ROOT:-${PILOT_ROOT:-data/b01_pilot}}"
   run_list="R:$CONFIG_DIR/pilot_cpu_r.yaml B:$CONFIG_DIR/pilot_cpu_b.yaml"
 fi
 
 names=(); configs=(); threads=()
+set -f  # the run list is split on spaces only: a '*' in it must not glob-expand
 for item in $run_list; do
   IFS=: read -r n c t extra <<< "$item"
   if [[ -z "$n" || -z "$c" || -n "$extra" || ! "$n" =~ ^[A-Za-z0-9_-]+$ ]]; then
-    echo "bad run '$item': expected NAME:CONFIG[:THREADS]" >&2; exit 2
+    echo "bad run '$item': expected NAME:CONFIG[:THREADS] (NAME in [A-Za-z0-9_-])" >&2; exit 2
+  fi
+  if [[ -n "${t:-}" && ! "$t" =~ ^[0-9]+$ ]]; then
+    echo "bad run '$item': threads '$t' is not a positive integer" >&2; exit 2
+  fi
+  if [[ "${t:-$THREADS}" == "0" || ! "${t:-$THREADS}" =~ ^[0-9]+$ ]]; then
+    echo "bad threads '${t:-$THREADS}' for run '$n'" >&2; exit 2
+  fi
+  if [[ ! -f "$c" ]]; then
+    echo "bad run '$item': config file '$c' does not exist (relative to $PWD)" >&2; exit 2
   fi
   for seen in ${names[@]+"${names[@]}"}; do
     [[ "$seen" == "$n" ]] && { echo "duplicate run name '$n'" >&2; exit 2; }
   done
   names+=("$n"); configs+=("$c"); threads+=("${t:-$THREADS}")
 done
+set +f
 if [[ ${#names[@]} -eq 0 ]]; then echo "RUNS is empty" >&2; exit 2; fi
 
 if [[ "$mode" == "stop" ]]; then

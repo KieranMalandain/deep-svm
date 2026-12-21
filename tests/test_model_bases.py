@@ -68,7 +68,11 @@ def test_terminal_condition_is_exact_on_random_weights(base: str, epsilon: float
 @pytest.mark.parametrize(("base", "epsilon"), NEW_BASES)
 def test_every_pde_derivative_is_finite_at_the_awkward_points(base: str, epsilon: float | None):
     """tau = 0, x = 0, x = +/-2, the nu bounds, and tiny sqrt(nu tau): no NaN or inf anywhere."""
-    xs, nus, taus = (-2.0, 0.0, 2.0), (0.01, 0.4), (0.0, 1e-9, 1e-6, 1e-3, 1.0)
+    xs, nus, taus = (
+        (-2.0, -0.5, 0.0, 0.5, 1.0, 2.0),
+        (0.01, 0.4),
+        (0.0, 1e-18, 1e-15, 1e-13, 1e-9, 1e-6, 1e-3, 1.0),
+    )
     trunk = torch.tensor([[x, n, t] for x in xs for n in nus for t in taus], dtype=F64)
     for seed in range(2):
         model = _make(base, epsilon, seed)
@@ -226,3 +230,15 @@ def test_defaults_stay_out_of_the_canonical_dump_so_old_fingerprints_survive():
         {**base, "model": {**base["model"], "base": "smooth_payoff", "epsilon": 0.3}}
     )
     assert config_fingerprint(other) != config_fingerprint(smooth)
+
+
+def test_black_scholes_base_solves_the_pde_when_there_is_no_variance_dynamics():
+    """kappa = sigma = 0 freezes nu, and then C_BS solves the Heston PDE (independent check)."""
+    from deep_svm.pde import residual
+
+    model = _make("black_scholes", None)
+    xs, nus, taus = (-2.0, -0.5, 0.0, 0.5, 2.0), (0.01, 0.4), (1e-6, 1e-3, 0.3, 1.0)
+    trunk = torch.tensor([[x, n, t] for x in xs for n in nus for t in taus], dtype=F64)
+    branch = torch.tensor([[0.0, 0.04, 0.0, -0.5, 0.03]], dtype=F64).repeat(len(trunk), 1)
+    e = residual(lambda b, t: model.base_value(b, t), branch, trunk, create_graph=False)
+    assert float(e.abs().max()) < 1e-8

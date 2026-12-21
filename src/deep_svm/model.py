@@ -199,18 +199,25 @@ def _smooth_payoff(
 
     ``y - F`` is built as expm1(x) - expm1(-r tau) so it stays accurate at small tau. For
     y - F < 0 the textbook form cancels, so the algebraically equal eps^2 tau / (2 (s - a)) is
-    used there; ``s - a > 0`` always, so neither branch of the ``where`` can divide by zero.
-    Needs tau > 0 (the caller passes the safe tau).
+    used there. Each branch of the ``where`` gets inputs that are safe for ITS formula
+    (``ap`` >= 0, ``an`` <= 0): with the raw ``a`` the unselected branch can have s == a for
+    tiny tau, i.e. 0 / 0 in backward, and NaN reaches u_x, u_tau, u_xx and the parameter
+    gradients. Needs tau > 0 (the caller passes the safe tau).
     """
     a = torch.expm1(x) - torch.expm1(-r * tau)
-    s = torch.sqrt(a * a + epsilon**2 * tau)
-    return torch.where(a > 0, (a + s) / 2, epsilon**2 * tau / (2 * (s - a)))
+    e2 = epsilon**2 * tau
+    ap, an = a.clamp(min=0), a.clamp(max=0)
+    return torch.where(
+        a > 0, (ap + torch.sqrt(ap * ap + e2)) / 2, e2 / (2 * (torch.sqrt(an * an + e2) - an))
+    )
 
 
 def _black_scholes(
     x: torch.Tensor, nu: torch.Tensor, tau: torch.Tensor, r: torch.Tensor
 ) -> torch.Tensor:
     """V2-B: C_BS(S = exp(x), K = 1, r, vol = sqrt(nu), tau) = y N(d1) - F N(d2). Needs tau > 0.
+
+    Requires nu > 0 (sqrt(nu tau) divides d1); the paper box has nu >= 0.01.
 
     ``ndtr`` is erfc-based, so the tails keep absolute accuracy; the two terms cancel only
     where both are O(y) (deep ITM), leaving an absolute error ~1e-16.

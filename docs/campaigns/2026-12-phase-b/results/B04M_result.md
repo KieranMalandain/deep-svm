@@ -10,7 +10,7 @@ SUMMARY: model.base (ctl, V2-A 0.1/0.3, V2-B) and RUNS launcher added; eq10 bit-
 | **Branch** | `phase-b/B04M-base-functions` |
 | **Agent / date** | Claude Sonnet 5.5, 2026-12-21 |
 | **Wall clock** | about 1.5 h (budget: 4 h) |
-| **Commits** | 3, listed below. **Opus review required before merge** (model code). |
+| **Commits** | 4, listed below. **Opus review required before merge** (model code). |
 
 ---
 
@@ -55,10 +55,10 @@ handles the smooth bases in `delta_one_sided_limits` and `unit_delta_jump` (expe
 
 ```text
 PASS  lockfile        0.0s
-PASS  ruff lint       0.1s
+PASS  ruff lint       0.0s
 PASS  ruff format     0.0s
 PASS  pyrefly         0.7s
-PASS  pytest         92.8s
+PASS  pytest         90.6s (276 passed, 3 deselected)
 All gates passed.
 ```
 
@@ -89,9 +89,26 @@ nu=0.10 tau=0.25 smooth eps=0.1 max|e|=0.4427 | eps=0.3 max|e|=0.0688 | black_sc
 ```
 
 The control's base has residual 0 away from the kink (−r on x > 0) and, in autodiff, nothing at x = 0 (the strike source is
-invisible). The smooth bases show a bump of width about ε√τ at x ≈ 0: that is the strike source the loss can now see (largest
-for ε = 0.1 and high ν). For `black_scholes` the residual equals the ν-derivative terms of the operator exactly (checked to
-the printed digits), 0.02 to 0.05 at these points, an order smaller than the smooth_payoff bump.
+invisible to it). For `smooth_payoff` the bump near x = 0 is **not** the strike source: it is the mismatch between h's ATM
+time value (about ε√τ/2) and the true one (about √(ντ/2π)). The base residual near x = 0 scales like |ν − ε²|/(4ε√τ) and
+vanishes at ε² = ν. Consequence: V2-A's exact correction f = (u* − h)/τ grows like 1/√τ near x = 0, and the loss sees it.
+For `black_scholes` the residual equals the ν-derivative terms of the operator exactly (checked to the printed digits), 0.02
+to 0.05 at these points. Opus-review measurements (reviewer's, not re-run here): f(0) = 0.76 at ν = 0.1, τ = 0.01 (a010);
+base-only residuals near x = 0 at ν = 0.4, τ = 1e-4 of 97 (a010), 26 (a030) and at most 0.23 (bs). On a seeded ATM-pool
+draw the 0.9% of rows with τ < 0.01 carry 48% of the base-only ATM loss for a010, 14% for a030 and 0% for bs.
+
+Smoothness of the exact correction f = (u* − h)/τ (reviewer, from `reference.fourier`; h = 1e-3, ν = 0.04, τ = 0.05):
+
+| base | f_xx at −h / 0 / +h |
+| --- | --- |
+| control | 190 / −19,820 / 169 (the kink, c_b reproduced) |
+| a010 | −266 / −265 / −262 |
+| a030 | 31 / 30 / 30 |
+| bs | 1.6 / 1.1 / 0.6, with \|f\| ≤ 0.009 near ATM |
+
+Reading: BS vs control is the cleanest test of Q-B02. A weak a010/a030 result, especially at high ν and short τ, would count
+against fixed-ε V2-A, not against smooth bases in general. **B05M must report residuals and errors by τ band (τ < 0.01,
+0.01 to 0.05, rest) and by ν.**
 
 ### 4.3 Timing sample (scratch, 20 Adam updates + 5 L-BFGS iterations, pilot-size pools, temporary configs not committed)
 
@@ -134,6 +151,10 @@ backtracks), so closures per iteration may exceed 1.1 for the smooth bases (sens
 ## 6. Caveats
 
 - `PROCEED: YES-WITH-CAVEATS`: model code needs the Opus review before merge. The timing sample ran under a loaded machine (§4.3).
+- Fix round (Opus APPROVE-WITH-NITS): `smooth_payoff` backward gave NaN at tiny τ > 0 (unselected branch had s == a, 0/0);
+  each branch now gets its own safe input, forward values bit-identical on a 96,024-value grid, and the finiteness test
+  covers τ down to 1e-18 and fails on the old code. Also: independent BS PDE test (κ = σ = 0), stricter launcher
+  validation, `OUT_ROOT`.
 - `preflight.py` still builds Eq. 10 models from its smoke configs (out of scope, correct for them).
 - Float64 CPU only, as specified; no dtype or MPS option.
 
@@ -151,7 +172,8 @@ NONE
 ```text
 161dfc8  Add the model.base option so the V2 pilots can test whether a smooth base fixes the ATM shortfall
 a0e7330  Document the base option and the RUNS launcher so the pilot commands are findable
-(third commit: this result file)
+b89f2d7  Record the B04M result with the compatibility proof, base checks and pilot timing forecast
+(fourth commit, the Opus fix round: smooth_payoff NaN fix, BS PDE test, launcher validation and OUT_ROOT, result wording)
 ```
 
 ## 10. Files changed
