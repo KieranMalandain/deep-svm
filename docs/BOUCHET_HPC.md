@@ -315,7 +315,7 @@ lead, requeue) are not meaningful there; P9 (SIGUSR1) still runs.
 
 **Pin the tag.** Production runs from a pinned tag on the epic: `v0.3.0rc2` (`636b883`) has a clean `PREFLIGHT GO` on a Colab
 A100 (driver 580.82.07, torch 2.16.0+cu132, chunk 65,536, 2026-12-21; [B06C result](campaigns/2026-12-phase-b/results/B06C_result.md)).
-Both drivers take the tag from a `TAG` setting (default `v0.3.0rc3`, the first tag with the training driver and the seed-29/43 configs); it must contain every config you run. A dirty clone
+Both drivers take the tag from a `TAG` setting (default `v0.3.0rc4`, the first tag with the V2-B config; `v0.3.0rc3` is the first with the training driver and the seed-29/43 configs); it must contain every config you run. A dirty clone
 is refused by P0 (NO-GO), by design. The final `v0.3.0` goes on `main` at Gate B.
 
 **Cost.** A full R or B run is about 36 min and about 5.7 compute units at 1.10 closures per L-BFGS iteration (at 6.2 it would
@@ -335,7 +335,7 @@ then `colab ssh -s b06c -- CMD`, and always `colab stop`.
    units each) and about 5 GB of Drive space per run.
 2. **CELL 1: the Drive mount, alone.** Paste, run, approve the pop-up. It also checks that `MyDrive` is writable.
 3. **CELL 2: settings.** `TAG` (a pinned tag with your configs), `RUNS` (committed config paths; default the two seed-17
-   baselines; replicates are `config/baseline_{r,b}_s{29,43}.yaml`), `DRIVE_DIR` (default
+   baselines; replicates are `config/baseline_{r,b}_s{29,43}.yaml`), the V2-B production run (Black-Scholes base, Q-B03) is `RUNS = ["config/baseline_b_bs.yaml"]` (tag `v0.3.0rc4` or later), `DRIVE_DIR` (default
    `/content/drive/MyDrive/deep-svm-runs/<TAG>/`), `CHUNK = 65536`, `AUTO_STOP = True`, `KEEP = "all"` (a smaller checkpoint
    set is opt-in; `ckpt_latest.pt`, `ckpt_final.pt` and every non-checkpoint file are always copied).
 4. **CELL 3: run and walk away from the screen.** It checks the GPU is an A100/H100, clones `TAG` and verifies HEAD against

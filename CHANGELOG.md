@@ -11,6 +11,11 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
+- **Config and tooling.** B10: `config/baseline_b_bs.yaml`, the V2-B production run (Q-B03): `baseline_b.yaml` with
+  `model.base: black_scholes` and nothing else changed; a test pins that and the unchanged `baseline_b` fingerprint. The
+  Colab train driver now finds uv on `PATH` (Colab installs it in `/usr/local/bin`) instead of reinstalling it on every
+  re-run, and both Colab drivers default `TAG` to `v0.3.0rc4`. No `src/` change.
+
 ## 0.3.0rc3 · pre-release on `epic/phase-b` (2026-12-21)
 
 The pin for the first Phase B production runs on Colab: the unattended training driver (B09), seed 29 and 43 configs, and the docs sync (B08). Training numerics are unchanged from 0.3.0rc1.
