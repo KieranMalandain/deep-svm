@@ -80,7 +80,9 @@ by the orchestrator; [`docs/findings/mac_pilot_2026-12-20.md`](../../findings/ma
 
 ## Q-B03 · Carry a smooth base (V2-B) to a full-length CUDA run?
 
-**Status: OPEN.** **Raised:** 2026-12-21 by B05M. **Blocks:** nothing in Phase B (the Eq. 10 pair runs as planned). It decides whether a `black_scholes` run is added beside it.
+**Status: ANSWERED 2026-12-21.** Kieran: "Sure, add it" (option 1). One full-length V2-B run (seed 17, B warp, `model.base: black_scholes`, otherwise `baseline_b`) on the Colab A100 beside the Eq. 10 pair, judged by the success criterion in option 1. Gate B still scores Eq. 10; the head redesign (option 2) stays Phase C design work. Task: [B10](tasks/B10.md).
+
+**Raised status was: OPEN.** **Raised:** 2026-12-21 by B05M. **Blocks:** nothing in Phase B (the Eq. 10 pair runs as planned). It decides whether a `black_scholes` run is added beside it.
 
 **Evidence** (B05M, PILOT: seed 17, warp B, L-BFGS cut at 500; [`docs/findings/v2_bases_pilot_2026-12-21.md`](../../findings/v2_bases_pilot_2026-12-21.md)):
 - At x = 0 the model's time value is 0.0103 (Eq. 10), 0.0102 (signed control), 0.1142 (V2-A ε 0.1), 0.1217 (V2-A ε 0.3) and 0.1185 (V2-B), against a label of 0.1198. ATM price MAE: 0.093, 0.093, 0.0076, 0.0035, 0.0020. The control matches Eq. 10, so the smooth base, not the signed head, is what closes the shortfall.
