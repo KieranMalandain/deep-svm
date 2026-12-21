@@ -10,7 +10,7 @@ dependencies = [
     # it currently arrives via another package's extra. See §3.2 — this rule
     # breaks entry points in practice, not in theory.
     "matplotlib>=3.10",  # A03 diagnostics and later training-curve/warp figures (plan A6, A4)
-    "numpy==2.4.3",  # P02 Fourier grid and binary64 sums
+    "numpy==2.4.6",  # P02 Fourier grid and binary64 sums
     "polars>=1.9",   # canonical frames
     "pydantic>=2.8", # config validation at the boundary (§5.2)
     "pyyaml>=6.0",   # config/*.yaml loading
