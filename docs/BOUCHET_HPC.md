@@ -290,3 +290,16 @@ midpoint of the model's one-sided limits ([ARCHITECTURE.md](ARCHITECTURE.md), Q-
 small JSON that a findings document cites, never a `.pt`. Checkpoints load on any machine
 (`map_location` is applied), so a checkpoint can also be `rsync`ed home to be scored on the laptop;
 that is an exception to "JSON only", not the default.
+
+## 10. Colab A100 (a stand-in CUDA host, not Slurm)
+
+A Colab A100 is Linux + NVIDIA like Bouchet, so it gives the first CUDA evidence while Bouchet is unreachable.
+As of 2026-12-21 the `colab` CLI (0.8.1) cannot allocate an A100 or H100 (`POST /tun/m/assign` 503; upstream issues
+#273, #282, #292), although CPU and T4 work. **T4, L4 and G4 are not substitutes:** fp64 is about 1/64 of fp32.
+What works: open an A100 runtime in the Colab web UI and paste `scripts/colab_preflight_notebook.py` into notebook
+cells (the banners mark the splits; each cell can be re-run after a disconnect). It clones the public repo at
+`v0.3.0rc1`, runs `uv sync --locked`, then `run.py preflight --device cuda --out … --run-dir-parent … --p7-budget-s 900`
+with `CUBLAS_WORKSPACE_CONFIG=:4096:8` (no `--partition-max`, no `--labels`), times 20 Adam updates and 8 L-BFGS
+iterations at chunk 2,048, 8,192 and 32,768 on temporary `baseline_b` copies, and writes `/content/b06c_results.tar.gz`
+(download from the Files pane). Upload nothing from `data/`. Slurm-only checks (signal lead, requeue) are not
+meaningful there. When the CLI is fixed: `colab new -s b06c --gpu A100`, then `colab ssh -s b06c -- CMD`.

@@ -1,0 +1,28 @@
+{
+  "task": "B06C",
+  "status": "BLOCKED",
+  "date": "2026-12-21",
+  "colab_cli_version": "0.8.1",
+  "units": {"start": 600.00, "end": 600.00, "used": 0.00,
+            "note": "CPU and T4 diagnostics were allocated and stopped within seconds; the balance did not move. The balance was checked again after every attempt."},
+  "allocation_attempts": {
+    "a100_cli": "about 20 attempts 13:00-14:13 local, all HTTP 503 after the POST /tun/m/assign timed out at ~30 s; one 'precondition failed' at ~13:47 (an unnamed A100 assignment, gpu-a100-s-usc1f0-1clbb40bijdpn, appeared in `colab sessions` at 9.59 units/h; see the findings file: it was stopped by endpoint name)",
+    "h100_cli": "rejected immediately: 'You may not have quota or entitlement for this accelerator on your account'",
+    "cpu_cli": "allocated and READY in 3.6 s; stopped; balance unchanged (confirms account, auth and terms are fine)",
+    "t4_cli": "diagnostic only, nothing run on it: GET 200 then POST 200 in 2.6 s, endpoint gpu-t4-s-usw1b0-..., stopped; balance unchanged"
+  },
+  "a100_log_pattern": [
+    "14:09:49 GET /tun/m/assign?variant=GPU&accelerator=A100 -> 200",
+    "14:09:49 POST /tun/m/assign ... -> (30.2 s) 503, body 1459 bytes",
+    "14:10:30 GET -> 200; POST -> (30.3 s) 503",
+    "14:11:20 GET -> 200; POST -> (30.2 s) 503",
+    "14:12:31 GET -> 200; POST -> (30.3 s) 503 ... CLI gives up with 'Backend returned HTTP 503 while allocating A100'"
+  ],
+  "t4_log_pattern": [
+    "14:09:32 GET /tun/m/assign?variant=GPU&accelerator=T4 -> 200",
+    "14:09:32 POST /tun/m/assign -> 200 in 2.6 s, endpoint gpu-t4-s-usw1b0-353y3h5dyqga4"
+  ],
+  "cuda_facts": "none: no A100 session was obtained, so no nvidia-smi, torch, preflight or timing data exist",
+  "driver_script": "scripts/colab_preflight_notebook.py (plain Python, pasted into notebook cells; py_compile and the CPU-side helpers tested locally)",
+  "sessions_at_end": "empty (`colab sessions`: No active sessions found on server)"
+}
