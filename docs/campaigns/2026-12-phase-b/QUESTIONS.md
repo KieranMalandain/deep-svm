@@ -4,6 +4,8 @@ Append as `Q-B<nn>`: what it blocks, the options, and a proposed default so work
 
 ## Q-B01 · What B02's evidence means for Q-A01, Q-A02 and the Figure 3 fallback
 
+**Status: OPEN** (no answer from Kieran yet; the proposed defaults apply until there is one).
+
 **Raised:** 2026-12-20 by the orchestrator. **Blocks:** nothing in Phase B training. It
 matters before the Gate B scorecards are frozen (Figure 3 slice) and before Phase D (floors).
 
@@ -31,11 +33,11 @@ matters before the Gate B scorecards are frozen (Figure 3 slice) and before Phas
 
 ## Q-B02 · The Eq. 10 baseline converges to the wrong at-the-money price
 
-**Raised:** 2026-12-20 by the orchestrator. **Blocks:** nothing yet. It decides what runs on the
+**Status: ANSWERED 2026-12-21.** **Raised:** 2026-12-20 by the orchestrator. **Blocked:** nothing. It decided what runs on the
 Mac while Bouchet is unavailable, and whether B05 runs only the planned Eq. 10 pair.
 
 **Evidence** (B03 Mac pilot, seed 17, L-BFGS cut to 500; independent Opus review, reproduced
-by the orchestrator; `docs/findings/mac_pilot_2026-12-20.md` once B03 merges):
+by the orchestrator; [`docs/findings/mac_pilot_2026-12-20.md`](../../findings/mac_pilot_2026-12-20.md), B03 merged):
 - At x = 0 the trained models keep about a tenth of the true time value: label 0.111, model
   0.0095 (mean over 41 headline rows with τ > 0.05). This holds for R and B alike. The
   at-the-money price MAE is 0.093, the same after Adam as after L-BFGS, while the loss fell
@@ -71,3 +73,7 @@ by the orchestrator; `docs/findings/mac_pilot_2026-12-20.md` once B03 merges):
    recommended: it breaks the controlled replication the plan asks for.
 
 **Answer (Kieran, 2026-12-21):** approve the V2 pilots. Phase B runs as planned on Bouchet. On the Mac, B04M adds the base-function option and B05M evaluates the pilots. They run on CPU in float64, because PyTorch MPS has no float64.
+
+**Consequences (2026-12-21).**
+- The V2 pilots were built as B04M (merged, `297b0ee`) and launched on the Mac at 11:47 to `~/deep-svm-runs/b04m_pilot/`. B05M will evaluate them.
+- "Bouchet" in the answer above is superseded as the platform, not as the decision: Bouchet is still unreachable, so Phase B production runs on a Colab A100 from a pinned tag (B09 driver, then B05). The recipe is unchanged and the Eq. 10 pair is still what Gate B scores. See the [Phase B README](README.md).

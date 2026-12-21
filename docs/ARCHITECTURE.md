@@ -76,6 +76,6 @@ exiting 75 so the Slurm script can requeue. `provenance.py` builds one `session`
 process start (commit, dirty flag, `git describe` or the `SOURCE_COMMIT` export-subst file, lock
 and config hashes, CUDA stack, GPU, Slurm ids, determinism flags) and the checkpoint keeps the
 list. `train/checkpoint.diff_checkpoints` judges a pair of checkpoints by section (see
-BOUCHET_HPC.md section 3). `preflight.py` is the Bouchet go/no-go. Out of memory exits 3 with
+BOUCHET_HPC.md section 6). `preflight.py` is the GPU go/no-go for Bouchet or a Colab A100 (`--device cuda`, run off Slurm on Colab; `--device cpu` is the Mac dry run). Out of memory exits 3 with
 `oom.json`; a baseline config refuses a dirty tree. `pde.evaluate_loss` still does the chunked gradient
-accumulation. Slurm usage is in [BOUCHET_HPC.md](BOUCHET_HPC.md).
+accumulation. Slurm usage and the Colab A100 procedure are in [BOUCHET_HPC.md](BOUCHET_HPC.md), the GPU runbook for both.
