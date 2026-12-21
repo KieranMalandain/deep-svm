@@ -24,6 +24,7 @@ label them so, and never present them as the Phase B baseline.
 | [B04M](tasks/B04M.md) | **V2 base functions (Mac PILOT)** · `model.base` option (control, V2-A ε 0.1/0.3, V2-B) and launcher; Q-B02 | Merged (`297b0ee`); pilots launched 2026-12-21 11:47 to `~/deep-svm-runs/b04m_pilot/` (outside iCloud) |
 | B05M | **V2 pilot evaluation** · scorecards vs the Eq. 10 pilot | After the V2 pilots finish |
 | [B06C](tasks/B06C.md) | **First CUDA session (Colab A100)** · preflight from `v0.3.0rc1`, driver/torch check, float64 timing at 3 chunk sizes; ≤ 30 compute units | Ready |
+| [B08](tasks/B08.md) | **Docs and repo-state sync** before Colab production | Ready |
 | B04 | **Bouchet bring-up** · preflight GO, chunk size, measured forecast | Bouchet access and driver |
 | B05+ | **Seed 17, then 29 and 43, full R and B on Bouchet**; Gate B | B04 GO |
 
