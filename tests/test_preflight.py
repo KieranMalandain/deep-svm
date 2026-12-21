@@ -406,3 +406,31 @@ def test_p6_adam_timing_excludes_warm_up(tiny_world):
     names = [r.name for r in board.rows if "Adam" in r.name]
     assert names and f"after {preflight.ADAM_WARMUP} warm-up" in names[0]
     assert results["adam_s_per_update"] > 0
+
+
+def test_p0_gpu_row_survives_gpu_properties_that_carry_a_name_key(
+    tiny_world, monkeypatch: pytest.MonkeyPatch
+):
+    """B07: the Colab A100 session raised ``TypeError: Board.add() got multiple values for
+    argument 'name'`` because the P0 "GPU" row spread ``gpu_properties()`` (which has a ``name``
+    key) into ``Board.add``. That branch only runs with CUDA, so Mac and CI never reached it;
+    here CUDA facts are faked so it runs on CPU."""
+    props = {
+        "name": "NVIDIA A100-SXM4-40GB",
+        "capability": "8.0",
+        "sm_count": 108,
+        "memory_bytes": 40 * 2**30,
+        "index": 0,
+    }
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(provenance, "gpu_properties", lambda device: dict(props))
+    monkeypatch.setattr(
+        provenance,
+        "nvidia_smi",
+        lambda: {"driver": "580.82.07", "name": props["name"], "mig_mode": "Disabled"},
+    )
+    board = preflight.Board(lambda line: None)
+    preflight._p0(board, dataclasses.replace(tiny_world, device="cuda"))
+    (row,) = [r for r in board.rows if r.name == "GPU"]
+    assert row.status == "PASS" and "NVIDIA A100-SXM4-40GB" in row.measured
+    assert row.data == {"gpu": props}  # the JSON keeps every property, under one key

@@ -4,15 +4,38 @@ Figures are diagnostics written under ``data/`` and never committed. The helper 
 arrays and dicts, not a model or a store, so it cannot trigger evaluation work, and it builds a
 ``Figure`` directly instead of going through ``pyplot`` so there is no global backend state to
 differ between a laptop, CI and a headless Slurm node.
+
+matplotlib is imported lazily, inside ``smoke_figure`` (B07). Jupyter hosts such as Colab export
+``MPLBACKEND=module://matplotlib_inline.backend_inline`` to every subprocess; without
+``matplotlib_inline`` installed, importing matplotlib then raises ``ValueError``. ``pipeline``
+imports this module, so a top-level import made ``run.py --help``, ``train``, ``eval`` and
+``preflight`` all fail on Colab although none of them draws anything. We also drop an unusable
+``module://`` backend before the import so a figure can still be drawn there: ``Figure`` needs no
+backend at all.
 """
 
 from __future__ import annotations
 
+import importlib.util
+import os
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from matplotlib.figure import Figure
+
+
+def _drop_unusable_backend_env() -> None:
+    """Remove ``MPLBACKEND`` when it names a ``module://`` backend that is not importable."""
+    backend = os.environ.get("MPLBACKEND", "")
+    if not backend.startswith("module://"):
+        return
+    module = backend.removeprefix("module://")
+    try:
+        found = importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        found = False
+    if not found:
+        del os.environ["MPLBACKEND"]
 
 
 def smoke_figure(
@@ -29,6 +52,9 @@ def smoke_figure(
     iterates: torch does not expose the accepted loss per iteration, and a line-search trial can
     sit above the accepted loss.
     """
+    _drop_unusable_backend_env()
+    from matplotlib.figure import Figure
+
     adam = history["adam"]
     steps = np.array([h["step"] for h in adam], dtype=float)
     total = np.array([h["total"] for h in adam])

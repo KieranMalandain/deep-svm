@@ -502,7 +502,8 @@ def _p0(board: Board, opts: PreflightOptions) -> bool:
         f"{props['name']} cc{props['capability']} {props['sm_count']} SMs "
         f"{props['memory_bytes'] / 2**30:.1f} GiB MIG={smi.get('mig_mode')} "
         f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES')}",
-        **props,
+        # One keyword: spreading props collided with ``name`` (TypeError on every CUDA host).
+        gpu=props,
     )
     return usable
 
