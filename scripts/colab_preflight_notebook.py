@@ -9,7 +9,8 @@ the runtime type set to **A100 GPU** (Runtime > Change runtime type). If the GPU
 CELL 0's printout), STOP and disconnect: T4/L4 have about 1/64 fp64 throughput and would mislead.
 
 RULES. Uploads nothing from the Mac and touches no labels, checkpoints or sealed data: it clones the public
-repo at tag v0.3.0rc1 and generates everything from seeds. P10 (needs labels) is skipped. `scripts/` is
+repo at TAG (set in CELL 0; CELL 1 resolves its commit with `git ls-remote`, nothing hardcoded) and generates
+everything from seeds. P10 (needs labels) is skipped. `scripts/` is
 run directly, never imported.
 
 SPLITTING. Paste each block between the `# ===== CELL n` banners into its own cell, in order. CELL 0 only
@@ -20,7 +21,7 @@ re-attaches and waits. If the runtime itself was recycled, /content is gone: sta
 
                       what it does                                  time (A100)   if it fails
 CELL 0  helpers, nvidia-smi, torch-free GPU facts               <1 min        no GPU -> change runtime type
-CELL 1  install uv, clone v0.3.0rc1, `uv sync --locked`          5-10 min      re-run; network errors are
+CELL 1  install uv, clone TAG, `uv sync --locked`          5-10 min      re-run; network errors are
                                                                               transient (3.1 GiB of wheels)
 CELL 2  torch/CUDA probe in the locked env                       <1 min        see CELL 3 (fallback runs
                                                                               automatically if CUDA is unusable)
@@ -55,8 +56,7 @@ import time
 ROOT = pathlib.Path("/content/b06c")
 RES = ROOT / "results"
 REPO = ROOT / "deep-svm"
-TAG = "v0.3.0rc1"
-EXPECT_SHA = "15e9e2b39e1e181f04f17a9733d5571ca5c3b0e4"
+TAG = "v0.3.0rc3"  # any pinned tag of the public repo; the expected commit is resolved from it in CELL 1
 URL = "https://github.com/KieranMalandain/deep-svm"
 UVBIN = str(pathlib.Path.home() / ".local/bin")
 VENV = str(ROOT / "venv")
@@ -186,7 +186,14 @@ if not done("cell1"):
         sh(f"git clone --depth 1 --branch {TAG} {URL} {REPO}", log="setup.log")
     sha = sh("git rev-parse HEAD", cwd=REPO).stdout.strip()
     print("HEAD:", sha)
-    assert sha == EXPECT_SHA, f"tag {TAG} is {sha}, expected {EXPECT_SHA}: STOP and tell Kieran"
+    # The peeled line (^{}) is the commit an annotated tag points to; a lightweight tag has only the plain line.
+    ls = sh(f"git ls-remote {URL} refs/tags/{TAG} 'refs/tags/{TAG}^{{}}'").stdout.split()
+    refs = {ls[i + 1]: ls[i] for i in range(0, len(ls) - 1, 2)}
+    expect = refs.get(f"refs/tags/{TAG}^{{}}") or refs.get(f"refs/tags/{TAG}")
+    assert expect, f"tag {TAG} not found on the remote"
+    assert sha == expect, (
+        f"tag {TAG} is {expect} on the remote but the clone is {sha}: STOP and tell Kieran"
+    )
     sh("git status --short", cwd=REPO, log="setup.log")
     sh("uv sync --locked", cwd=REPO, log="setup.log")
     (RES / "commit.txt").write_text(sha + "\n")

@@ -200,7 +200,7 @@ def checkpoint_diff(
     ),
     rel_tol: float = typer.Option(REL_TOL, help="Relative tolerance on model/Adam/history leaves."),
 ) -> None:
-    """Compare two checkpoints leaf by leaf, judged under MODE (docs/BOUCHET_HPC.md section 3)."""
+    """Compare two checkpoints leaf by leaf, judged under MODE (docs/BOUCHET_HPC.md section 6)."""
     _report(lambda: run_checkpoint_diff(left, right, mode, rel_tol))
 
 

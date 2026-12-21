@@ -306,16 +306,16 @@ in Kieran's entitlement.
 **Runs go through a pasted browser notebook.** The `colab` CLI (0.8.1) cannot allocate an A100 or H100 (`POST /tun/m/assign`
 times out after ~30 s with a 503; upstream issues #273, #282, #292), although CPU and T4 allocate. So open an A100 runtime in the
 Colab web UI, and paste the driver into notebook cells (comment banners mark the splits; each cell is safe to re-run after a
-disconnect; CELL 0 first). `scripts/colab_preflight_notebook.py` is the preflight driver. The training driver is task B09 (not
-yet written). It clones the public repo at a tag, runs `uv sync --locked`, then `run.py preflight --device cuda --out …
---run-dir-parent … --p7-budget-s 900` with `CUBLAS_WORKSPACE_CONFIG=:4096:8` and `MPLBACKEND=Agg` (no `--partition-max`, no
-`--labels`), and writes `/content/b06c_results.tar.gz`. Results come back by Drive or by downloading the tarball. Upload
+disconnect; CELL 0 first). `scripts/colab_preflight_notebook.py` is the preflight driver (it writes `/content/b06c_results.tar.gz`;
+it resolves the tag's commit with `git ls-remote`, so no SHA is hardcoded). The production training driver is
+`scripts/colab_train_notebook.py` (B09; workflow below). Both clone the public repo at a tag and run `uv sync --locked`
+with `CUBLAS_WORKSPACE_CONFIG=:4096:8` and `MPLBACKEND=Agg`. Upload
 nothing from `data/`: labels never leave the Mac, and evaluation (`run.py eval`) runs on the Mac. Slurm-only checks (signal
 lead, requeue) are not meaningful there; P9 (SIGUSR1) still runs.
 
 **Pin the tag.** Production runs from a pinned tag on the epic: `v0.3.0rc2` (`636b883`) has a clean `PREFLIGHT GO` on a Colab
 A100 (driver 580.82.07, torch 2.16.0+cu132, chunk 65,536, 2026-12-21; [B06C result](campaigns/2026-12-phase-b/results/B06C_result.md)).
-The preflight driver script still names `v0.3.0rc1` in its docstring, so check the tag it clones before pasting. A dirty clone
+Both drivers take the tag from a `TAG` setting (default `v0.3.0rc3`, the first tag with the training driver and the seed-29/43 configs); it must contain every config you run. A dirty clone
 is refused by P0 (NO-GO), by design. The final `v0.3.0` goes on `main` at Gate B.
 
 **Cost.** A full R or B run is about 36 min and about 5.7 compute units at 1.10 closures per L-BFGS iteration (at 6.2 it would
@@ -324,3 +324,38 @@ be about 2.8 h and 26 units). The whole preflight session cost 2.3 units. Kieran
 **Colab traps.** Colab sets `MPLBACKEND=module://matplotlib_inline.backend_inline`, which subprocesses inherit; B07 made
 `plotting.py` tolerate it, and the driver still sets `MPLBACKEND=Agg`. When the CLI is fixed: `colab new -s b06c --gpu A100`,
 then `colab ssh -s b06c -- CMD`, and always `colab stop`.
+
+### 10.1 Production workflow: mount, settings, walk away, fetch, evaluate (B09)
+
+`scripts/colab_train_notebook.py` trains R and B unattended, keeps **everything** on Google Drive and then ends the runtime.
+`runtime.unassign()` destroys the VM and its disk, so nothing is trusted to survive there.
+
+1. **Open an A100 runtime** (Runtime > Change runtime type > A100 GPU) and **keep the tab open**: Colab Pro does not guarantee
+   background execution with the tab closed. Allow about 75 min and about 13 compute units for R and B (about 36 min and 6-7
+   units each) and about 5 GB of Drive space per run.
+2. **CELL 1: the Drive mount, alone.** Paste, run, approve the pop-up. It also checks that `MyDrive` is writable.
+3. **CELL 2: settings.** `TAG` (a pinned tag with your configs), `RUNS` (committed config paths; default the two seed-17
+   baselines; replicates are `config/baseline_{r,b}_s{29,43}.yaml`), `DRIVE_DIR` (default
+   `/content/drive/MyDrive/deep-svm-runs/<TAG>/`), `CHUNK = 65536`, `AUTO_STOP = True`, `KEEP = "all"` (a smaller checkpoint
+   set is opt-in; `ckpt_latest.pt`, `ckpt_final.pt` and every non-checkpoint file are always copied).
+4. **CELL 3: run and walk away from the screen.** It checks the GPU is an A100/H100, clones `TAG` and verifies HEAD against
+   `git ls-remote` (peeled `^{}` line), `uv sync --locked`, then per run trains in `/content/runs/<config stem>/` while a thread
+   copies each new or changed file (atomically: temp name, then rename) to `DRIVE_DIR/<stem>/`. At the end of a run it
+   re-syncs and sha256-checks every file against a re-read of the Drive copy, then writes `DONE` (exit code, wall time,
+   commit, per-file sha256). `STATUS.json` records any outcome; a failed or OOM run never gets `DONE`, and the queue stops there.
+5. **Auto-stop, and what guards it.** After the last run: `MANIFEST.json` (path, bytes, sha256 of every file, plus measured
+   copy time and bytes), `drive.flush_and_unmount()`, then `runtime.unassign()`, once. A failure still syncs and verifies
+   first, then stops the runtime. If any verify fails after three re-copy attempts, or the unmount raises, the runtime is
+   **left up** with a loud message: do not disconnect until you have the files. If you press stop on the cell, it syncs and
+   verifies but leaves the runtime and the mount alone.
+6. **After a disconnect:** new A100 runtime, re-run cells 1-3. Runs with `DONE` on Drive are skipped; others resume from
+   `ckpt_latest.pt` on Drive (`--resume-latest`), with their history and `train.log` restored.
+7. **Fetch to the Mac** (outside iCloud, B05 evaluates from here):
+   `scripts/fetch_colab_runs.sh "$HOME/Library/CloudStorage/GoogleDrive-<you>/My Drive/deep-svm-runs/<TAG>"` (or an unzipped
+   Drive download). It copies to `~/deep-svm-runs/colab/<TAG>/` and verifies every sha256 and size against `MANIFEST.json`;
+   it refuses a manifest whose `all_verified` is not true, and any destination (resolved) under `~/Documents`, `~/Desktop`, `Mobile Documents` or `Library/CloudStorage`: use a plain local folder. Existing extra files are kept.
+8. **Evaluate on the Mac** with `run.py eval` on the fetched run directories; labels stay on the Mac.
+
+Not verifiable off Colab (record the first real run): the exact behaviour of `drive.flush_and_unmount()` and
+`runtime.unassign()` on the current Colab image; Drive's re-read can come from a cache, so the sha256 check proves what
+the mount returned and `flush_and_unmount` is what flushes it (the Mac-side fetch re-verifies the files from Drive itself).
