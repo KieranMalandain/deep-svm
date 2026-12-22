@@ -46,8 +46,8 @@ by the orchestrator; [`docs/findings/mac_pilot_2026-12-20.md`](../../findings/ma
   - With u = payoff + c, the true correction solves c_τ − N[c] = r·1{x>0} + (ν/2)δ(x).
   - The payoff's autodiff u_xx is 0, so the pointwise residual sees only the r·1{x>0}
     source.
-  - The smooth solution c_b of that reduced problem has about zero residual and meets both
-    boundary targets, so it minimises the loss as formulated.
+  - One smooth, wrong solution c_b of that reduced problem has about zero residual and meets both
+    boundary targets, so the loss as formulated cannot reject it.
   - The trained models match c_b: mean abs diff 6e-4, correlation ≈ 0.998. L-BFGS moved
     them toward c_b.
   - Ruled out: the evaluation mapping (model by hand = eval to 4e-17), the labels (= Fourier),
@@ -75,7 +75,8 @@ by the orchestrator; [`docs/findings/mac_pilot_2026-12-20.md`](../../findings/ma
 **Answer (Kieran, 2026-12-21):** approve the V2 pilots. Phase B runs as planned on Bouchet. On the Mac, B04M adds the base-function option and B05M evaluates the pilots. They run on CPU in float64, because PyTorch MPS has no float64.
 
 **Consequences (2026-12-21).**
-- The V2 pilots were built as B04M (merged, `297b0ee`) and launched on the Mac at 11:47 to `~/deep-svm-runs/b04m_pilot/`. B05M will evaluate them.
+- The V2 pilots were built as B04M (merged, `297b0ee`) and launched on the Mac at 11:47 to `~/deep-svm-runs/b04m_pilot/`. B05M evaluated them (merged, `b5c91b3`).
+- The full-length Eq. 10 runs did reproduce the shortfall (B05, seed 17), as predicted above.
 - "Bouchet" in the answer above is superseded as the platform, not as the decision: Bouchet is still unreachable, so Phase B production runs on a Colab A100 from a pinned tag (B09 driver, then B05). The recipe is unchanged and the Eq. 10 pair is still what Gate B scores. See the [Phase B README](README.md).
 
 ## Q-B03 · Carry a smooth base (V2-B) to a full-length CUDA run?
@@ -98,3 +99,23 @@ by the orchestrator; [`docs/findings/mac_pilot_2026-12-20.md`](../../findings/ma
 3. Add V2-A ε = 0.3 as a second arm (the only arm whose training beats its base on headline price; its KΓ is still worse than its base).
 
 **Proposed default:** option 1, V2-B only, judged by the criterion above; option 2 is the better use of Mac time if the criterion matters more than a quick CUDA data point. Kieran decides.
+
+**Update (B13, 2026-12-21).** The run's criterion stands as fixed: beat the bare √ν base. That bar is no
+longer the strongest one. The bare integrated-variance base (`reference.deterministic`, option 2) scores
+1.11e-3, 4.62e-3 and 0.033 on headline price, Delta and KΓ. Report V2-B against both. Whether the base
+function counts as v1.y or v2 is now Q-B04, not "Phase C".
+
+## Q-B04 · Decisions the roadmap needs
+
+**Status: OPEN.** **Raised:** 2026-12-21 by B13. **Blocks:** everything after Gate B; nothing before it.
+The reasons are in [`docs/ROADMAP.md`](../../ROADMAP.md) section 6. The proposed defaults are:
+
+1. **Base function: v1.y or v2?** Default: v1.y.
+2. **Untrained integrated-variance base as a mandatory baseline?** Default: yes.
+3. **Run test D1?** Default: yes, after v1.4, to explain BeTINN's plain DeepONet and give v2 a plain baseline.
+4. **If V2-B fails its criterion, go straight to the integrated-variance base (v1.4)?** Default: yes.
+5. **The project's claim?** Default: European Heston as a testbed for why physics losses miss a kink. No
+   speed, hedging or calibration claim until tested.
+6. **Labelled training data?** Default: a separate track.
+7. **The v2.0.0 bar?** Default: beat both untrained formulas on headline price, Delta and KΓ: the
+   integrated-variance base by half, and the first-order formula.

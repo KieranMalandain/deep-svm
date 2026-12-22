@@ -318,7 +318,7 @@ A100 (driver 580.82.07, torch 2.16.0+cu132, chunk 65,536, 2026-12-21; [B06C resu
 Both drivers take the tag from a `TAG` setting (default `v0.3.0rc4`, the first tag with the V2-B config; `v0.3.0rc3` is the first with the training driver and the seed-29/43 configs); it must contain every config you run. A dirty clone
 is refused by P0 (NO-GO), by design. The final `v0.3.0` goes on `main` at Gate B.
 
-**Cost.** A full R or B run is about 36 min and about 5.7 compute units at 1.10 closures per L-BFGS iteration (at 6.2 it would
+**Cost.** A full R or B run takes about 37 min and about 6 compute units (measured, B05) at 1.13 closures per L-BFGS iteration (at 6.2 it would
 be about 2.8 h and 26 units). The whole preflight session cost 2.3 units. Kieran's balance refills by 200 a month, up to 600.
 
 **Colab traps.** Colab sets `MPLBACKEND=module://matplotlib_inline.backend_inline`, which subprocesses inherit; B07 made
@@ -331,7 +331,7 @@ then `colab ssh -s b06c -- CMD`, and always `colab stop`.
 `runtime.unassign()` destroys the VM and its disk, so nothing is trusted to survive there.
 
 1. **Open an A100 runtime** (Runtime > Change runtime type > A100 GPU) and **keep the tab open**: Colab Pro does not guarantee
-   background execution with the tab closed. Allow about 75 min and about 13 compute units for R and B (about 36 min and 6-7
+   background execution with the tab closed. Allow about 75 min and about 13 compute units for R and B (about 37 min and 6
    units each) and about 5 GB of Drive space per run.
 2. **CELL 1: the Drive mount, alone.** Paste, run, approve the pop-up. It also checks that `MyDrive` is writable.
 3. **CELL 2: settings.** `TAG` (a pinned tag with your configs), `RUNS` (committed config paths; default the two seed-17
