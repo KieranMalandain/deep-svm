@@ -7,11 +7,11 @@ the paper model rebuilt with its errors. It is not a usable pricer. Order of wor
 confirm v1.0.0; diagnose the errors in v1.y.z; then improve the architecture in v2.y.z. The agreed steps
 and decisions are in the **[roadmap](ROADMAP.md)** (`Q-B04`, answered 2026-12-21).
 
-1. Release v1.0.0: R is faithful with listed exceptions on seed 17 (B11). B15 makes the documents true and
+1. Release v1.0.0: R is faithful with listed exceptions on seeds 17, 29 and 43 (B11, B14). B15 makes the documents true and
    drafts the [PR](campaigns/2026-12-phase-b/PR_v1.0.0.md). The version bump, PR, merge and tag remain.
-2. Pending: B14 scores seeds 29 and 43 from the `v0.3.0rc4` Colab runs, and the full-length V2-B run is to be
-   scored. The changelog and PR drafts mark what waits on them.
-3. Gate B: conditions 1 to 3 have seed-17 evidence (B05); seeds and freezing B remain.
+2. Pending: the full-length V2-B run is complete and not yet scored. The changelog and PR drafts mark what waits
+   on it.
+3. Gate B: conditions 1 to 3 have three-seed evidence (B05, B14); freezing B remains.
 4. Start the v1.y ladder after the v1.0.0 release (`Q-B04` is answered: all seven recommendations accepted).
 5. Also after the release: scope the problem that follows Heston (roadmap section 5). No training yet.
 
@@ -54,6 +54,9 @@ A clean clone worked. [Setup](SETUP.md) gives an isolated uv fallback.
 - `B04M` (merged, `297b0ee`): `model.base` (`eq10` default, `payoff_signed`, `smooth_payoff` with `model.epsilon`, `black_scholes`) and the `RUNS` launcher. Its four PILOT runs finished and B05M scored them.
 - `B05M` (PILOT, merged `b5c91b3`): the four V2 pilots scored against Eq. 10. A smooth base closes the ATM shortfall (time value at x = 0: label 0.120; Eq. 10 0.010, signed control 0.010, V2-A ε 0.1/0.3 0.114/0.122, V2-B 0.119; ATM price MAE 0.093 → 0.0020 for V2-B) but a bare-base control shows the untrained V2-B base already has x = 0 time value 0.128 and trained V2-B is worse than its own base off the money (headline price, Delta, KΓ); KΓ is 1.12–2.8× Eq. 10's (which is a null KΓ predictor), and the signed head creates wing noise, negative prices and bound breaches; one seed, loss still falling. Q-B03 is answered: one full-length V2-B run, result pending. [Findings](findings/v2_bases_pilot_2026-12-21.md).
 - `B05` (PRODUCTION: seed 17, CUDA-trained on a Colab A100 from `v0.3.0rc3`, evaluated on the Mac CPU; merged `9810b98`): R and B at full length load and regenerate exactly on the Mac (scorecards and decoded plots, also from a clean clone), and no R/B difference is detectable on any slice (B/R MAE 0.987 to 1.042, 0.996 to 1.007 at `final`; both trained models sit close to c_b), but ATM time value is still 0.010 against a label of 0.120 and the model sits close to payoff + c_b, one of many near-zero-loss wrong solutions (mean distance 2.8e-4 R / 2.4e-4 B at x = 0, 3.1e-4 off it; the discounted-bound breaches and the large negative KΓ at the strike follow from c_b): 10× more L-BFGS lowered the loss 3.7 to 5.3× and moved no scorecard mean by more than 6%. The pilot's R-only v097 overshoot is gone; Delta error is still a band; KΓ is 5% worse than predicting 0 at the money. One seed. 37.3 / 37.4 min per run, 12.46 compute units for the session. See `docs/findings/seed17_production_2026-12-21.md`.
+- `B14` (seeds 29 and 43, `v0.3.0rc4`): **seed 17 is typical** (headline and at-the-money errors within 0.5%; 8.8% of the
+  strike time value), R stays faithful with listed exceptions on all three seeds, and **v1.1 fails** (B within 0.2% of R
+  at the money). B fails the loss criterion at seeds 29 and 43. [Findings](findings/seeds_2026-12.md).
 - `B13` (roadmap and related work): **an untrained Black–Scholes base with integrated variance beats every model scored so far on headline price, Delta and KΓ** (full-length V2-B pending) (1.11e-3, 4.62e-3, 0.033, against 1.07e-2, 5.02e-2, 0.270 for R and 3.25e-3, 1.01e-2, 0.060 for the bare √ν base). It loses to the smooth-base pilots on at-the-money Delta. Its Heston residual is only the ρ and σ² terms (to 1.4e-15). The idea is published prior art. [Roadmap](ROADMAP.md), [related work](findings/related_work_2026-12.md).
 - `B12` (merged `fdec485`; no training): the four average errors of an independent DeepSVM rebuild (arXiv 2610.19254v1, Table 18) are within about 3% of those of payoff + c_b, with no network (price 0.124 against 0.126, Delta 0.205 against 0.207): **Supported** under the fixed 10% rule, and consistent with a smooth correction that omits most of the strike time value. Other smooth ramps also pass, so it does not identify c_b or the cause. [Findings](findings/external_trap_check_2026-12-21.md).
 - `B06C` (merged, `44a8af8`) and `B07` (merged, `7712bcc`): first CUDA run, Colab A100, driver 580.82, torch 2.16.0+cu132. The rc1 run found two bugs (preflight GPU row `TypeError`, inherited `MPLBACKEND`), fixed in B07; **`PREFLIGHT GO` from a clean `v0.3.0rc2` clone**. A full run is about 36 min (0.302 s/closure at chunk 65,536, 1.10 closures/iteration), about 5.7 Colab units. [Findings](findings/colab_cuda_preflight_2026-12-21.md).

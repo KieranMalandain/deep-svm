@@ -13,16 +13,17 @@ Sources: [findings](findings/), [related work](findings/related_work_2026-12.md)
 - A closed formula with **no training** beats every model scored so far (full-length v1.0.0 and v1.1, shortened
   pilots) on headline price, Delta and KΓ. We propose it as the bar from now on.
 
-**Still pending, and not assumed below:** the full-length V2-B run, and seeds 29 and 43. B12 is done: an independent rebuild's average errors are
+**Still pending, and not assumed below:** the full-length V2-B run, which is complete and not yet scored.
+[Seeds 29 and 43](findings/seeds_2026-12.md) are scored: seed 17 is typical. B12 is done: an independent rebuild's average errors are
 [consistent with](findings/external_trap_check_2026-12-21.md) the explanation in section 1, but do not prove it.
 
 ## 1. v1.0.0: the paper, rebuilt with its errors
 
 **What it is.** Run R: five parameters into a branch, (x, ν, τ) into a trunk, price = payoff +
 τ·Softplus(b·t), trained on the Heston equation with no prices. B11 found it
-[faithful with listed exceptions](findings/v1_fidelity_2026-12-21.md) on seed 17; Gamma next to the strike is the main one.
+[faithful with listed exceptions](findings/v1_fidelity_2026-12-21.md) on all three seeds; Gamma next to the strike is the main one.
 
-**What it gets wrong** (seed 17, full length)
+**What it gets wrong** (seed 17, full length; seeds 29 and 43 agree)
 
 - At the strike it keeps about 9% of the true time value: 0.0104 against 0.1198.
 - Delta jumps by exactly 1 at the strike, for any weights.
@@ -32,7 +33,7 @@ Sources: [findings](findings/), [related work](findings/related_work_2026-12.md)
 **Why.** The payoff's kink puts a point source, (ν/2)δ(x), into the equation. Automatic differentiation
 never sees it, so the loss admits smooth, wrong, near-zero-loss solutions. The trained models sit close to
 one of them: mean distance about 3e-4 in price. The paper's sampling formula also thins points near the
-strike, but on seed 17 that made no measurable difference.
+strike, but on three seeds that made no difference that matters.
 
 **What the paper never specified:** width, latent size, skip layout, initialization, batch sizes, seeds,
 precision, line search, how ν and τ were sampled, and Figure 3's states. We chose our own values.
@@ -84,14 +85,15 @@ v2 changes the learned map: its inputs, output head or internal structure.
 - Screen on seed 17; run 29 and 43 only if it passes the controlling test. A pass needs all three.
 - A full run costs about 6 units. A parent that failed has no seeds 29 and 43, so a three-seed parent verdict
   costs about 12 more ("+12 parent"). The bare-base verdict needs no parent runs.
-- The 10% and 25% margins are proposals, to be checked against seed spread once 29 and 43 are scored. v1.1's
-  test was written after seed 17, and v1.2's after its pilot.
+- The 10% and 25% margins are proposals. On seeds 17, 29 and 43 the parents' headline and at-the-money errors moved
+  by at most 0.6%, so both margins are far above seed spread for Eq. 10. v1.1's test was written after seed 17, and
+  v1.2's after its pilot.
 
 "Ratio" is mean model over mean label time value at x = 0, τ > 0.05.
 
 | Step, parent | Hypothesis | Single change | Proposed test | Units |
 |---|---|---|---|---|
-| **v1.1**, v1.0.0 | The misprinted warp causes the errors | Warp R → B | ATM price MAE 10% lower. Seed 17: 0.2%, a fail | repeats pending |
+| **v1.1**, v1.0.0 | The misprinted warp causes the errors | Warp R → B | ATM price MAE 10% lower at all three seeds. **Fail:** +0.2%, +0.1%, −0.1% | done |
 | **v1.2**, v1.1 | Softplus causes them | Softplus → signed | Ratio 0.8–1.2. The pilot failed | 6, with D1 |
 | **v1.3**, v1.2 | A smooth base restores the source | Payoff → √ν base | B10's: beat its bare base on headline price, Delta, KΓ; accurate at the money | pending, then 12 |
 | **v1.4**, v1.3 | A better base leaves an easier problem | √ν → w | Parent: headline price, Delta, KΓ 25% lower. Base: rule above | 6 + 12 (+12 parent) |

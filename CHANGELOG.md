@@ -26,11 +26,12 @@ affected by a MAJOR change and what they must do.
 data. It was trained at `v0.3.0rc3`; the training code and this config have not changed since. No trained
 weights, validation data or labels are in the repository. The weights are to follow later on Hugging Face.
 
-**Fidelity: faithful with listed exceptions.** It is a one-seed reconstruction that, at inferred Figure 3
-states, reproduces the report's price and Delta curves, including the spurious unit Delta jump and a peak
-price error within 12%, and sits close to the same wrong solution; it does not reproduce the original's
-Gamma next to the strike, its printed Figure 4 residuals, or its residual maps outside the stated training
-box, and settings the report omits were chosen by us. The exceptions in full
+**Fidelity: faithful with listed exceptions.** It is a reconstruction that, at inferred Figure 3 states and
+on each of three training seeds, reproduces the report's price and Delta curves, including the spurious unit
+Delta jump and a peak price error within 13%, and sits close to the same wrong solution; it does not
+reproduce the original's Gamma next to the strike, its printed Figure 4 residuals, or its residual maps
+outside the stated training box (Figure 4 was compared on seed 17 only), and settings the report omits were
+chosen by us. The exceptions in full
 ([record](docs/findings/v1_fidelity_2026-12-21.md)):
 
 - Gamma lobe depths miss the 30% criterion: column 1 fails at every plausible state, columns 2 and 3 pass at
@@ -42,14 +43,17 @@ box, and settings the report omits were chosen by us. The exceptions in full
 - The match of the training loss depends on our reading that the loss has a separate at-the-money term.
   Without it, the loss criterion would fail.
 
-*Pending B14:* whether seeds 29 and 43 pass the same criteria, and how far they differ from seed 17.
+**Seeds.** Seeds 29 and 43 pass the same criteria as seed 17 (and fail the same one), and their headline
+and at-the-money errors are within 0.5% of seed 17's ([record](docs/findings/seeds_2026-12.md)). At seed 29
+the training-loss criterion passes with little room: 2.92 times the original's final loss, limit 3.
 
-**Known errors** (seed 17, [evaluation](docs/findings/seed17_production_2026-12-21.md)):
+**Known errors** (figures from seed 17, the released run, [evaluation](docs/findings/seed17_production_2026-12-21.md);
+the other two seeds agree):
 
 - At the strike the model keeps about 9% of the true time value (0.0104 against 0.1198 of strike).
   At-the-money price error averages 0.093 of strike.
 - Delta jumps by exactly 1 at the strike, for any weights. Beside the strike its typical error is about 0.5.
-- Gamma (as K·Γ) is at most about 3% better than predicting zero, and 5% worse than that at the money.
+- Gamma (as K·Γ) is at most about 3% better than predicting zero, and about 5% worse than that at the money.
 - Price falls below the bound `eˣ − e^(−rτ)` on about a third of validation rows.
 - Delta and Gamma at τ ≤ 0.05 are unscored (no accepted reference values). Training covered ν ≤ 0.4 and
   Feller-passing parameters only.
@@ -65,11 +69,12 @@ this release.
 **Added in Phase B** (details in the `rc` entries and [findings](docs/findings/)):
 
 - Full-length R and B runs on a Colab A100, with the tooling to train unattended and fetch results.
-  R and B (the corrected sampling formula) showed no detectable difference on seed 17.
+  R and B (the corrected sampling formula) differ by no amount that matters on three seeds: B's at-the-money
+  price error is within 0.2% of R's on each.
 - An optional `model.base` config key that changes the price formula. The default, `eq10`, is the paper's
   and is the only one that is v1.0.0. Smoother bases, tried in short pilots, restore the at-the-money time
   value, but do worse on Gamma and far from the strike.
-- *Pending:* the full-length Black–Scholes-base run (V2-B).
+- *Pending:* the full-length Black–Scholes-base run (V2-B) is complete and not yet scored.
 - The fidelity comparison with the original figures; a check on another group's DeepSVM rebuild, whose
   errors are consistent with the same explanation without proving it; and an untrained-formula baseline
   that beats every model scored so far on headline price, Delta and Gamma (published prior art).

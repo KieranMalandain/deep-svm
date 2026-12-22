@@ -15,17 +15,18 @@ v1.y diagnosis and any v2 are judged against.
 
 ## Evidence
 
-**Claim: faithful with listed exceptions.** A one-seed reconstruction that, at inferred Figure 3 states,
-reproduces the report's price and Delta curves, including the spurious unit Delta jump and a peak price
-error within 12%, and sits close to the same wrong solution; it does not reproduce the original's Gamma next
-to the strike, its printed Figure 4 residuals, or its residual maps outside the stated training box, and
-settings the report omits were chosen by us.
+**Claim: faithful with listed exceptions.** A reconstruction that, at inferred Figure 3 states and on each
+of three training seeds, reproduces the report's price and Delta curves, including the spurious unit Delta
+jump and a peak price error within 13%, and sits close to the same wrong solution; it does not reproduce the
+original's Gamma next to the strike, its printed Figure 4 residuals, or its residual maps outside the stated
+training box (Figure 4 was compared on seed 17 only), and settings the report omits were chosen by us.
 
-| Question | Result (seed 17) | Record |
+| Question | Result (seed 17 unless said) | Record |
 | --- | --- | --- |
-| Five fidelity criteria, fixed before comparing | 1, 2, 4 and 5 pass; 3 (Gamma lobe depths) does not | [fidelity](../../findings/v1_fidelity_2026-12-21.md) |
+| Five fidelity criteria, fixed before comparing | Seeds 17, 29, 43: 1, 2, 4 and 5 pass; 3 (Gamma lobe depths) does not | [fidelity](../../findings/v1_fidelity_2026-12-21.md) |
+| Is seed 17 typical? | Yes: seeds 29 and 43 are within 0.5% on headline and at-the-money errors | [seeds](../../findings/seeds_2026-12.md) |
 | Accuracy | At the strike 0.0104 of time value against 0.1198; headline price MAE 0.0107 | [evaluation](../../findings/seed17_production_2026-12-21.md) |
-| Does the sampling correction (run B) help? | No detectable difference | same |
+| Does the sampling correction (run B) help? | No. At the money B is within 0.2% of R on all three seeds (10% needed) | [seeds](../../findings/seeds_2026-12.md) |
 | Is the explanation seen elsewhere? | Another group's rebuild has average errors consistent with it; not proof | [external check](../../findings/external_trap_check_2026-12-21.md) |
 | Can a smooth base restore the time value? | Yes in short pilots, with costs; exploratory, not part of v1.0.0 | [pilots](../../findings/v2_bases_pilot_2026-12-21.md) |
 
@@ -33,10 +34,12 @@ The cause given for the error: the payoff's kink puts a point source into the He
 pointwise loss never sees. The model sits close to payoff + c_b, which is one of many near-zero-loss wrong
 solutions.
 
-**Pending B14 (seeds 29 and 43):** per-seed criteria and accuracy. By the rules fixed in
-[B14](tasks/B14.md), a seed failing criterion 1, 2, 4 or 5 must be written into the claim.
+By the rules fixed in [B14](tasks/B14.md) before scoring, no seed adds a failure to the claim. Two cautions:
+R passes criterion 5 at seed 29 with little room (final loss 2.92 times the original's, limit 3), and run B,
+which is not released, fails it at seeds 29 and 43.
 
-**Pending V2-B:** the full-length Black–Scholes-base run. It is not part of v1.0.0.
+**Pending V2-B:** the full-length Black–Scholes-base run is complete and not yet scored. It is not part of
+v1.0.0.
 
 ## Exceptions and limits
 
@@ -76,9 +79,9 @@ it on the final SHA (`gh workflow run ci.yml --ref epic/phase-b`).
 
 ## What the reviewer must decide
 
-1. Is "faithful with listed exceptions" good enough to tag? Proposed: yes, once B14 is in.
-2. Gate B asks for paired results and a frozen run B. Release with seeds 29 and 43 scored and B frozen
-   (proposed), or release on seed 17 alone and say so.
+1. Is "faithful with listed exceptions" good enough to tag? Proposed: yes; B14 is in and does not change it.
+2. Gate B asks for paired results and a frozen run B. The paired results now cover three seeds. Proposed:
+   freeze B and release.
 3. The number: `v1.0.0` on `main`, with no `v0.3.0`; and the model-version rule in the changelog header.
 
 Already decided by Kieran (2026-12-21): MIT licence; release without weights, and publish them later on

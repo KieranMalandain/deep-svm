@@ -9,8 +9,8 @@ figures. The original code and weights are lost.
 
 ## What v1.0.0 reproduces
 
-It is **faithful with listed exceptions**, on one seed and at Figure 3 states we had to infer. It has the
-paper's unit jump in Delta at the strike, its price and Delta curves, and its peak price error within 12%.
+It is **faithful with listed exceptions**, on each of three training seeds and at Figure 3 states we had to infer. It
+has the paper's unit jump in Delta at the strike, its price and Delta curves, and its peak price error within 13%.
 It does not reproduce the original's Gamma next to the strike, its printed Figure 4 residuals, or some of
 its residual maps. Settings the paper leaves out were chosen by us.
 The [fidelity record](docs/findings/v1_fidelity_2026-12-21.md) lists every exception.
@@ -34,8 +34,8 @@ one of many wrong functions that the training loss barely penalizes.*
 
 v1.y diagnoses these errors one change at a time. v2 changes the network and has to beat the untrained
 formulas. The [roadmap](docs/ROADMAP.md) gives steps and pass criteria; Kieran agreed its
-decisions on 2026-12-21. Two more seeds and a full-length Black–Scholes-base run are not yet
-scored. [Project state](docs/PROJECT_STATE.md) has the current status, and the
+decisions on 2026-12-21. [Three seeds](docs/findings/seeds_2026-12.md) give the same picture; a
+full-length Black–Scholes-base run is complete and not yet scored. [Project state](docs/PROJECT_STATE.md) has the current status, and the
 [changelog](CHANGELOG.md) says how model versions and tags relate.
 
 ## Run a reference check
