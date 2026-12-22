@@ -190,5 +190,5 @@ Nobody we found has fairly tested it across parameters. Waiting may let someone 
 3. A published test shows label-free training beating stopping networks at equal cost.
 
 A standing caution: 60 of 76 papers claiming machine learning beats a standard solver on fluid equations used a weak baseline
-(McGreivy and Hakim). Here, full-length V2-B (C01, seed 17, unmerged) beats our untrained integrated-variance
+(McGreivy and Hakim). Here, full-length V2-B ([C01](v2b_production_2026-12.md), seed 17) beats our untrained integrated-variance
 formula on headline price and Delta but not KΓ, and the untrained first-order formula still beats it on all three.
