@@ -1,23 +1,20 @@
-# Project state · 21 December 2026
+# Project state · 22 December 2026
 
 ## Next action
 
-**Phase A is closed (Gate A, `v0.2.0`). Phase B is open on `epic/phase-b`** and its release is `v1.0.0`,
-the paper model rebuilt with its errors. It is not a usable pricer. Order of work (Kieran, 2026-12-21):
-confirm v1.0.0; diagnose the errors in v1.y.z; then improve the architecture in v2.y.z. The agreed steps
-and decisions are in the **[roadmap](ROADMAP.md)** (`Q-B04`, answered 2026-12-21).
+**`v1.0.0` is released** (2026-12-22, `06244d3`): the paper model rebuilt with its errors, not a usable pricer. The
+[v1.y campaign](campaigns/2026-12-v1y/README.md) is open on `epic/v1y`: diagnose those errors one change at a time,
+as the **[roadmap](ROADMAP.md)** sets out. Architecture changes (v2.y.z) come after.
 
-1. Release v1.0.0: R is faithful with listed exceptions on seeds 17, 29 and 43 (B11, B14). The documents (B15), version
-   and [PR text](campaigns/2026-12-phase-b/PR_v1.0.0.md) are ready. Kieran reviews, merges and tags.
-2. Pending: the full-length V2-B run is complete and not yet scored. It is not part of v1.0.0.
-3. Gate B: conditions 1 to 3 have three-seed evidence (B05, B14); freezing B remains, and Kieran decides it with
-   the PR.
-4. Start the v1.y ladder after the v1.0.0 release (`Q-B04` is answered: all seven recommendations accepted).
-5. Also after the release: scope the problem that follows Heston (roadmap section 5). No training yet.
+1. Score the full-length V2-B run, already trained (C01).
+2. Build the integrated-variance base (C02), then train it on Colab, seed 17 first.
+3. Scope the problem that follows Heston (C03). No training yet.
+
+Gate B closed with the release: Kieran merged PR #8, which proposed freezing run B.
 
 Production runs on a **Colab A100** from a pinned tag, about 37 min and 6 compute units per run. Labels
 never leave the Mac, so scoring happens there. Bouchet stays an unreachable option. Open: **Q-B01**
-(defaults apply). See the [Phase B plan](campaigns/2026-12-phase-b/README.md) and
+(defaults apply) and **Q-C01**. See the [Phase B record](campaigns/2026-12-phase-b/README.md) and
 [GPU runbook](BOUCHET_HPC.md) (filename kept so links do not break).
 
 | Item | State | Evidence |
