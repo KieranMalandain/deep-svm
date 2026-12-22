@@ -64,11 +64,12 @@ not widen an `except` to make it pass.
 
 ## Git
 
-**Phase A and B exception approved by Kieran.** For task branches into
-`epic/phase-a` and `epic/phase-b`, follow [Phase A protocol §6](docs/campaigns/2026-12-phase-a/04_AGENT_PROTOCOL.md#6-task-integration)
+**Exception approved by Kieran for Phase A, Phase B and v1.y.** For task branches into
+`epic/phase-a`, `epic/phase-b` and `epic/v1y`, follow [Phase A protocol §6](docs/campaigns/2026-12-phase-a/04_AGENT_PROTOCOL.md#6-task-integration)
 in place of the per-task PR and human merge rules here and in guide §§13–17. For Phase B substitute
 `epic/phase-b`, task branches `phase-b/<TASK_ID>-<slug>` and results in
-`docs/campaigns/2026-12-phase-b/results/` (see the [Phase B README](docs/campaigns/2026-12-phase-b/README.md)).
+`docs/campaigns/2026-12-phase-b/results/` (see the [Phase B README](docs/campaigns/2026-12-phase-b/README.md)). For v1.y substitute `epic/v1y`,
+`v1y/<TASK_ID>-<slug>` and `docs/campaigns/2026-12-v1y/results/` (approved 2026-12-22, `Q-C01`).
 Execution agents still push and stop. The orchestrator reviews and integrates
 their work. Kieran reviews and merges the epic PR into `main`.
 

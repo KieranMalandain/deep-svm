@@ -14,7 +14,7 @@ Gate B closed with the release: Kieran merged PR #8, which proposed freezing run
 
 Production runs on a **Colab A100** from a pinned tag, about 37 min and 6 compute units per run. Labels
 never leave the Mac, so scoring happens there. Bouchet stays an unreachable option. Open: **Q-B01**
-(defaults apply) and **Q-C01**. See the [Phase B record](campaigns/2026-12-phase-b/README.md) and
+(defaults apply). See the [Phase B record](campaigns/2026-12-phase-b/README.md) and
 [GPU runbook](BOUCHET_HPC.md) (filename kept so links do not break).
 
 | Item | State | Evidence |

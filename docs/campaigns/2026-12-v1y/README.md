@@ -5,9 +5,8 @@ stop rule are in the [roadmap](../../ROADMAP.md) sections 3 and 6, which Kieran 
 campaign carries them out.
 
 **Protocol.** Agents follow [`04_AGENT_PROTOCOL.md`](../2026-12-phase-a/04_AGENT_PROTOCOL.md) with task branches
-`v1y/<TASK_ID>-<slug>` and results in `results/` here. They push and stop. The exception in `AGENTS.md` that
-lets the orchestrator merge reviewed tasks names only the Phase A and B epics, so extending it to this epic is
-[Q-C01](QUESTIONS.md). Kieran merges the epic into `main` and tags.
+`v1y/<TASK_ID>-<slug>` and results in `results/` here. They push and stop. The orchestrator
+reviews and merges tasks into this epic ([Q-C01](QUESTIONS.md)). Kieran merges the epic into `main` and tags.
 
 **Compute.** Training runs on a Colab A100 from a pinned tag. Labels never leave the Mac, so scoring runs there.
 
