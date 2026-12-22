@@ -7,13 +7,12 @@ Sources: [findings](findings/), [related work](findings/related_work_2026-12.md)
 
 **In brief**
 
-- v1.0.0 prices the wrong problem at the money. Its loss cannot see part of the equation.
+- v1.0.0 prices at the money wrongly. Its loss cannot see part of the equation.
 - First repair to test: the fixed base function, not the network.
 - A closed formula with **no training** beats every model scored so far (full-length v1.0.0 and v1.1, shortened
   pilots) on headline price, Delta and KΓ. We propose it as the bar from now on.
 
-**Still pending, and not assumed below:** B11 (fidelity to the original figures), B12 (external check of our
-explanation), the full-length V2-B run, and seeds 29 and 43.
+**Still pending, and not assumed below:** B11 (fidelity to the original figures), B12 (external check), the full-length V2-B run, and seeds 29 and 43.
 
 ## 1. v1.0.0: the paper, rebuilt with its errors
 
@@ -28,9 +27,9 @@ explanation), the full-length V2-B run, and seeds 29 and 43.
 - Ten times more L-BFGS cut the loss 4–5 times and moved no slice's average error by more than 6%.
 
 **Why.** The payoff's kink puts a point source, (ν/2)δ(x), into the equation. Automatic differentiation
-never sees it, so the loss has a smooth zero-error solution that is the wrong price. The trained model
-sits on that solution. The paper's sampling formula also thins points near the strike, but on seed 17
-that made no measurable difference.
+never sees it, so the loss admits smooth, wrong, near-zero-loss solutions. The trained models sit close to
+one of them: mean distance about 3e-4 in price. The paper's sampling formula also thins points near the
+strike, but on seed 17 that made no measurable difference.
 
 **What the paper never specified:** width, latent size, skip layout, initialization, batch sizes, seeds,
 precision, line search, how ν and τ were sampled, and Figure 3's states. We chose our own values.
@@ -116,7 +115,7 @@ why BeTINN's plain DeepONet beat its DeepSVM rebuild 13 times on price, and give
   initial and boundary condition). All cells use our domain, labels and grid.
 - **a against b is not a pure ansatz test.** It also drops the τ factor and adds a loss term. We expect a ratio
   below 0.2 in a and 0.8–1.2 in b. Between 0.2 and 0.8 is inconclusive, and so is b if its payoff RMSE at
-  τ = 0 exceeds 0.01: a badly balanced loss refutes nothing. Below 0.2 with a good payoff fit would.
+  τ = 0 exceeds 0.01: a badly balanced loss refutes nothing. Below 0.2 with a good fit counts against it.
 - **b against d:** if d's price MAE is under half of b's, change size, points and optimizer one at a time.
 - **Cost:** 6 each for a and b, up to 18 for that follow-up. Cell d needs new code; its cost is unmeasured.
 

@@ -36,14 +36,14 @@ neither copied nor opened: the worktree received only the validation label chunk
 ## 3. The gate
 
 ```text
-307 passed, 3 deselected, 1 warning in 100.01s (0:01:40)
+307 passed, 3 deselected, 1 warning in 88.08s (0:01:28)
 
 ===============================
 PASS  lockfile        0.0s
-PASS  ruff lint       0.1s
+PASS  ruff lint       0.0s
 PASS  ruff format     0.0s
-PASS  pyrefly         0.8s
-PASS  pytest        101.1s
+PASS  pyrefly         0.7s
+PASS  pytest         89.1s
 ===============================
 
 All gates passed.
@@ -139,6 +139,8 @@ Verdict: approve with fixes. Maths, scores and citations were reproduced indepen
   1e-7 (0.3456) are now in the probe.
 - **Correction found while fixing:** the 1,911 rows do not all "collapse to spot", as first written. Their median
   gap to spot is 0.84. They are now defined by price error above 0.05.
+- **c_b wording (added by the coordinator, from the B12 review):** c_b is a smooth, wrong, near-zero-loss solution,
+  not the only one on our finite domain. That the trained models sit close to it rests on B05's measured distance.
 - **Also:** timings removed, pilots captioned, prior art credited, Kumar and Feng re-opened and extended,
   runbook cost updated to B05's measurement.
 

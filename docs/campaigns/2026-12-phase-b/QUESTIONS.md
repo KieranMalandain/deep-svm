@@ -46,8 +46,8 @@ by the orchestrator; [`docs/findings/mac_pilot_2026-12-20.md`](../../findings/ma
   - With u = payoff + c, the true correction solves c_τ − N[c] = r·1{x>0} + (ν/2)δ(x).
   - The payoff's autodiff u_xx is 0, so the pointwise residual sees only the r·1{x>0}
     source.
-  - The smooth solution c_b of that reduced problem has about zero residual and meets both
-    boundary targets, so it minimises the loss as formulated.
+  - One smooth, wrong solution c_b of that reduced problem has about zero residual and meets both
+    boundary targets, so the loss as formulated cannot reject it.
   - The trained models match c_b: mean abs diff 6e-4, correlation ≈ 0.998. L-BFGS moved
     them toward c_b.
   - Ruled out: the evaluation mapping (model by hand = eval to 4e-17), the labels (= Fourier),
