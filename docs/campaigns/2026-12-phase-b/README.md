@@ -53,6 +53,7 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B05M](tasks/B05M.md) | **V2 pilot evaluation (Q-B02 test)** · five-arm comparison (Eq. 10 B, ctl, V2-A ε 0.10/0.30, V2-B) by τ band and ν, bounds, Delta near the strike | Merged (`b5c91b3`) after Opus review; raised Q-B03 |
 | [B11](tasks/B11.md) | **v1.0.0 fidelity check** · original Fig. 2–4 network curves against our R, with criteria fixed in advance | Running |
 | [B12](tasks/B12.md) | **External check of the c_b trap** · predict the errors an independent group measured on their DeepSVM rebuild | Ready |
+| [B13](tasks/B13.md) | **Related work and roadmap** · v1.0.0 → v1.y.z diagnosis → v2.0.0, with the integrated-variance base scored untrained | Running |
 | Then | **Seeds 29 and 43** (`config/baseline_{r,b}_s{29,43}.yaml`, from `v0.3.0rc4`), evaluated with the B05 per-seed template, then Gate B | Training on Colab |
 
 The earlier B04 (Bouchet bring-up) and B05+ (Bouchet production) rows are replaced by the Colab
