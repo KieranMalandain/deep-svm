@@ -36,14 +36,14 @@ neither copied nor opened: the worktree received only the validation label chunk
 ## 3. The gate
 
 ```text
-307 passed, 3 deselected, 1 warning in 103.83s (0:01:43)
+307 passed, 3 deselected, 1 warning in 100.01s (0:01:40)
 
 ===============================
 PASS  lockfile        0.0s
-PASS  ruff lint       0.0s
+PASS  ruff lint       0.1s
 PASS  ruff format     0.0s
-PASS  pyrefly         0.7s
-PASS  pytest        104.9s
+PASS  pyrefly         0.8s
+PASS  pytest        101.1s
 ===============================
 
 All gates passed.
@@ -72,8 +72,8 @@ All gates passed.
 | below discounted bound by > 1e-3, rows | 195,430 | 0 | 0 | 4,379 | 0 |
 | KΓ < −1e-9, rows | 0 | 0 | 0 | 77,544 | 367 |
 
-The last column fails on 1,911 low-variance right-wing rows, where the unbounded exponent sends the price
-to spot. Without those rows its price MAE is 6.8e-4.
+The last column has price errors above 0.05 on 1,911 rows (x ≥ 0.72, median ν 0.034), where the unbounded
+exponent inflates the variance. On the other rows its price MAE is 6.8e-4 (`blow_up_error_gt_0p05` in the evidence).
 
 **Wider domain of arXiv:2610.19254** (our own two panels of 10,000 points; that paper's panel is unpublished):
 
@@ -111,7 +111,6 @@ open. `QUESTIONS.md`: B05M "will evaluate"; the shortfall as a forecast; V2-B's 
 - The untrained-base comparison uses the validation grid, one trained seed and truncated V2 pilots. The
   full-length V2-B result could narrow the gap.
 - Accuracy targets and pass margins in the roadmap are proposals, not derived from an application.
-- The timing figures come from a machine under load and are only an order of magnitude.
 - The survey's comparison of the arXiv source with the local report was not repeated.
 
 ## 7. Observations (not acted on)
@@ -125,8 +124,24 @@ open. `QUESTIONS.md`: B05M "will evaluate"; the shortfall as a forecast; V2-B's 
 
 ## 8. Questions raised
 
-`Q-B04`: six roadmap decisions. Blocks work after Gate B only.
+`Q-B04`: seven roadmap decisions. Blocks work after Gate B only.
 
-## 9. Commits
+## 9. Review (2026-12-21)
+
+Verdict: approve with fixes. Maths, scores and citations were reproduced independently.
+
+- **Ladder:** separate parent and bare-base verdicts, the second controlling the stop; parent-seed costs; a
+  rule for v1.6's weight; SOAP's place; margins marked as proposals.
+- **D1:** no longer called an isolated ansatz test. B05M is cited as the tighter one. Now after v1.4, with fixed
+  τ = 0 points and weight and an inconclusive band.
+- **v2.0.0 bar:** adds the first-order formula, which is the stricter bar on all three headline metrics.
+- **Variance head:** ease of fitting is a hypothesis. Slope 47.5 and the 35% of rows with time value below
+  1e-7 (0.3456) are now in the probe.
+- **Correction found while fixing:** the 1,911 rows do not all "collapse to spot", as first written. Their median
+  gap to spot is 0.84. They are now defined by price error above 0.05.
+- **Also:** timings removed, pilots captioned, prior art credited, Kumar and Feng re-opened and extended,
+  runbook cost updated to B05's measurement.
+
+## 10. Commits
 
 See `git log epic/phase-b..phase-b/B13-roadmap`.

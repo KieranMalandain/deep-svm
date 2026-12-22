@@ -112,8 +112,10 @@ The reasons are in [`docs/ROADMAP.md`](../../ROADMAP.md) section 6. The proposed
 
 1. **Base function: v1.y or v2?** Default: v1.y.
 2. **Untrained integrated-variance base as a mandatory baseline?** Default: yes.
-3. **Run the ansatz test D1?** Default: yes, the soft-terminal cell first, paired with v1.2.
+3. **Run test D1?** Default: yes, after v1.4, to explain BeTINN's plain DeepONet and give v2 a plain baseline.
 4. **If V2-B fails its criterion, go straight to the integrated-variance base (v1.4)?** Default: yes.
 5. **The project's claim?** Default: European Heston as a testbed for why physics losses miss a kink. No
    speed, hedging or calibration claim until tested.
 6. **Labelled training data?** Default: a separate track.
+7. **The v2.0.0 bar?** Default: beat both untrained formulas on headline price, Delta and KΓ: the
+   integrated-variance base by half, and the first-order formula.

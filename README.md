@@ -19,8 +19,8 @@ The included nine-case reference command still works with no GPU or data.
 | --- | --- |
 | [Phase 0](docs/campaigns/2026-12-phase0/README.md) | Where do independent solvers agree on normalized price, Delta and strike-scaled Gamma? Freeze the cases and record where numerical error remains unresolved. |
 | v1.0.0 · R | Reconstruct the **final paper** with documented assumptions. Check the predicted jump in Delta at the strike. |
-| v1.y | Diagnose the errors one change at a time: sampling (v1.1 · B), then the fixed base function, loss and optimizer. |
-| v2 | Change the architecture. It must also beat an untrained closed-form base. |
+| v1.y | Diagnose the errors one change at a time: sampling (v1.1 · B), then loss and optimizer. The fixed base function is proposed here too, pending Q-B04. |
+| v2 | Change the architecture. Proposed bar: also beat untrained closed-form prices. |
 
 The [roadmap](docs/ROADMAP.md) gives the proposed steps, pass criteria and open decisions.
 

@@ -184,6 +184,11 @@ def stage_residual() -> dict[str, Any]:
                 lo, hi = (mid, hi) if low else (lo, mid)
             smile.append({"tau": tau, "x": x0, "log_implied_over_w": (lo + hi) / 2})
     out["variance_correction_near_expiry"] = smile
+    # First-order f = dw / w has x-slope -rho sigma I1 / w^2, which tends to -rho sigma / (2 nu)
+    # as tau -> 0. Its largest size over the paper box:
+    out["first_order_f_max_abs_slope_in_x_as_tau_to_0"] = (
+        max(abs(v) for v in box["rho"]) * box["sigma"][1] / (2 * box["nu"][0])
+    )
     q = _draw(500, 14, box)
     ours, ref = greeks("iv", q), []
     for i in range(500):
@@ -245,7 +250,24 @@ def stage_grids() -> dict[str, Any]:
                 "above_spot_gt_1e-12": int((p["u"] - np.exp(x) > 1e-12).sum()),
                 "k_gamma_lt_-1e-9": int((p["k_gamma"] < -1e-9).sum()),
             }
+            if name == "iv1w":
+                # Blow-up: price error above 0.05, where the unbounded exponent inflates w.
+                e = np.abs(p["u"] - ref["u"])
+                bad = ok["u"] & (e > 0.05)
+                if bad.any():
+                    entry["blow_up_error_gt_0p05"] = {
+                        "rows": int(bad.sum()), "x_min": float(x[bad].min()),
+                        "nu_median": float(np.median(nu[bad])), "nu_max": float(nu[bad].max()),
+                        "median_gap_to_spot": float(np.median((np.exp(x) - p["u"])[bad])),
+                        "price_mae_other_rows": float(e[ok["u"] & ~bad].mean()),
+                    }  # fmt: skip
             res[name] = entry
+        # Vega is about as small as the time value, so f in w exp(f) is hardly identified there.
+        disc = np.maximum(np.exp(x) - np.exp(-r * tau), 0.0)
+        tv = (ref["u"] - disc)[ok["u"]]
+        res["share_of_rows_with_time_value_below"] = {
+            t: float((tv < float(t)).mean()) for t in ("1e-7", "1e-5", "1e-3")
+        }
         out[grid] = res
     return out
 

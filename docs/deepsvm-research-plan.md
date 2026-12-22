@@ -1,6 +1,6 @@
 # DeepSVM research plan
 
-> **2026-12-21.** From Phase C on, the [roadmap](ROADMAP.md) takes precedence, including version numbers. The text below is unchanged, as the record of what was planned.
+> **2026-12-21.** The [roadmap](ROADMAP.md) proposes a revised order and version numbers from Phase C on, pending `Q-B04`. The text below is unchanged, as the record of what was planned.
 
 **From the original Heston experiments to a validated v1.1 baseline and a smoother v2**
 

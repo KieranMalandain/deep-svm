@@ -751,7 +751,12 @@
      "rows": 3891
     }
    },
-   "rows": 446464
+   "rows": 446464,
+   "share_of_rows_with_time_value_below": {
+    "1e-3": 0.0034864,
+    "1e-5": 0.00060273,
+    "1e-7": 0.00023078
+   }
   },
   "headline": {
    "bs": {
@@ -1211,6 +1216,14 @@
     }
    },
    "iv1w": {
+    "blow_up_error_gt_0p05": {
+     "median_gap_to_spot": 0.83765,
+     "nu_max": 0.24138,
+     "nu_median": 0.033664,
+     "price_mae_other_rows": 0.00067747,
+     "rows": 1911,
+     "x_min": 0.72
+    },
     "breaches": {
      "above_spot_gt_1e-12": 0,
      "below_discounted_gt_1e-12": 0,
@@ -1514,12 +1527,18 @@
      "rows": 3891
     }
    },
-   "rows": 413696
+   "rows": 413696,
+   "share_of_rows_with_time_value_below": {
+    "1e-3": 0.6687,
+    "1e-5": 0.46936,
+    "1e-7": 0.34561
+   }
   }
  },
  "label": "UNTRAINED closed forms; no network, no fitted number",
  "residual": {
   "bs_max_abs_full_minus_corr_volvol_drift": 4.2041e-15,
+  "first_order_f_max_abs_slope_in_x_as_tau_to_0": 47.5,
   "iv_max_abs_full_minus_corr_volvol": 1.3852e-15,
   "iv_vs_reference_deterministic_max_abs": {
    "delta": 1.2212e-15,
