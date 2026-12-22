@@ -12,14 +12,14 @@ Sources: [findings](findings/), [related work](findings/related_work_2026-12.md)
 - A closed formula with **no training** beats every model scored so far (full-length v1.0.0 and v1.1, shortened
   pilots) on headline price, Delta and KΓ. We propose it as the bar from now on.
 
-**Still pending, and not assumed below:** B11 (fidelity to the original figures), the full-length
-V2-B run, and seeds 29 and 43. B12 is done: an independent rebuild's average errors are
+**Still pending, and not assumed below:** the full-length V2-B run, and seeds 29 and 43. B12 is done: an independent rebuild's average errors are
 [consistent with](findings/external_trap_check_2026-12-21.md) the explanation in section 1, but do not prove it.
 
 ## 1. v1.0.0: the paper, rebuilt with its errors
 
 **What it is.** Run R: five parameters into a branch, (x, ν, τ) into a trunk, price = payoff +
-τ·Softplus(b·t), trained on the Heston equation with no prices. B11 decides whether it is faithful.
+τ·Softplus(b·t), trained on the Heston equation with no prices. B11 found it
+[faithful with listed exceptions](findings/v1_fidelity_2026-12-21.md) on seed 17; Gamma next to the strike is the main one.
 
 **What it gets wrong** (seed 17, full length)
 
