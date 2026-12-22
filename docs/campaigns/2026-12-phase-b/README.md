@@ -31,6 +31,11 @@ outside the iCloud-synced `~/Documents`.
 tagged by Kieran (build guide §16.5, step 4). `v0.3.0` is tagged on `main` at Gate B. Production
 runs cite the tag they ran from.
 
+**Order of work (Kieran, 2026-12-21).** First confirm a faithful rebuild of DeepSVM v1.0.0, errors
+included (run R; B11). Then diagnose the errors through v1.y.z. Then architecture improvements as
+v2.y.z. The V2 results so far (B05M, and the V2-B run on Colab) are exploratory and are parked until
+the first step is done. These are model versions; the `v0.x` tags version this repository.
+
 Status comes from git: merge SHAs below are from `git log --merges` on this epic.
 
 | Task | Deliverable | Status |
@@ -46,7 +51,8 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B10](tasks/B10.md) | **Full-length V2-B config** (Q-B03 answered: add one run) and the driver's uv-path fix | Merged (`0610be3`); first tag with it: `v0.3.0rc4` |
 | [B05](tasks/B05.md) | **Seed 17, R and B, on Colab** (`v0.3.0rc3`), then evaluation on the Mac | Merged (`9810b98`) after Opus review. R ≈ B (expected: both pinned to c_b); ATM shortfall unchanged at full length |
 | [B05M](tasks/B05M.md) | **V2 pilot evaluation (Q-B02 test)** · five-arm comparison (Eq. 10 B, ctl, V2-A ε 0.10/0.30, V2-B) by τ band and ν, bounds, Delta near the strike | Merged (`b5c91b3`) after Opus review; raised Q-B03 |
-| Then | **Seeds 29 and 43** (`config/baseline_{r,b}_s{29,43}.yaml`, from `v0.3.0rc4`), evaluated with the B05 per-seed template, then Gate B | Ready |
+| [B11](tasks/B11.md) | **v1.0.0 fidelity check** · original Fig. 2–4 network curves against our R, with criteria fixed in advance | Ready |
+| Then | **Seeds 29 and 43** (`config/baseline_{r,b}_s{29,43}.yaml`, from `v0.3.0rc4`), evaluated with the B05 per-seed template, then Gate B | Training on Colab |
 
 The earlier B04 (Bouchet bring-up) and B05+ (Bouchet production) rows are replaced by the Colab
 plan above. Bouchet bring-up can be revived if access returns: its steps are in the runbook.
