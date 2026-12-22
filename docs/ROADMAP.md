@@ -8,7 +8,7 @@ Sources: [findings](findings/), [related work](findings/related_work_2026-12.md)
 **In brief**
 
 - v1.0.0 prices the wrong problem at the money. Its loss cannot see part of the equation.
-- The first repair to test is the fixed base function, not the network.
+- First repair to test: the fixed base function, not the network.
 - A closed formula with **no training** beats every model scored so far (full-length v1.0.0 and v1.1, shortened
   pilots) on headline price, Delta and KΓ. We propose it as the bar from now on.
 
@@ -24,7 +24,7 @@ explanation), the full-length V2-B run, and seeds 29 and 43.
 
 - At the strike it keeps about 9% of the true time value: 0.0104 against 0.1198.
 - Delta jumps by exactly 1 at the strike, for any weights.
-- KΓ is barely better than predicting zero.
+- KΓ barely beats predicting zero.
 - Ten times more L-BFGS cut the loss 4–5 times and moved no slice's average error by more than 6%.
 
 **Why.** The payoff's kink puts a point source, (ν/2)δ(x), into the equation. Automatic differentiation
@@ -100,11 +100,11 @@ v2 changes the learned map: its inputs, output head or internal structure.
 improved on their parents. v1.6 and refinement quotas (V2-C) need a parent that beats its base.
 
 **v1.6's weight** makes the new term equal the interior loss at the parent's final seed-17 checkpoint, so
-neither dominates there. It is kept for all seeds. A failure rules out that weight only.
+neither dominates there. It is kept for all seeds. Failure rules out only that weight.
 
 **D1, after v1.4.** B05M is already the tighter test of the kink: with network, sampler, optimizer and τ factor
 unchanged, time value was 0.010 with the kinked base and 0.114–0.122 with smooth ones (label 0.120). D1 asks
-why BeTINN's plain DeepONet did 13 times better on price than its DeepSVM rebuild, and gives v2 its plain baseline.
+why BeTINN's plain DeepONet beat its DeepSVM rebuild 13 times on price, and gives v2 its plain baseline.
 
 | Cell | Model | Setup |
 |---|---|---|
@@ -149,7 +149,7 @@ v2.0.0 must break neither bound, max(eˣ − e^{−rτ}, 0) or eˣ, by more than
    Convexity is not guaranteed. The supervised precedent is [Sakuma](https://arxiv.org/abs/2603.07600).
 2. **Give the trunk the scaled coordinate** (x + rτ)/√w, with an additive correction, for the strip near expiry.
 3. **Let time and parameters modulate the weights** (TINN, BeTINN). Price gain over a plain PINN: 13%.
-4. **Solve the last layer by least squares** (PIRanNN). Useful for fast refits.
+4. **Solve the last layer by least squares** (PIRanNN). For fast refits.
 
 Not recommended: a weak-form loss on Eq. 10, which cannot remove its own Delta jump, or a lower bound imposed
 by a hard maximum, which brings a kink back.
@@ -159,7 +159,7 @@ by a hard maximum, which brings a kink back.
 Proposed targets, beyond section 4:
 
 - **Accuracy.** Beat the first-order formula in every slice, not only on average, and report worst cases. Delta
-  and KΓ labels at τ ≤ 0.05 are unresolved, so make no claim there.
+  and KΓ labels at τ ≤ 0.05 are unresolved, so claim nothing there.
 - **No arbitrage.** Price bounds, Delta in [0, 1], Gamma ≥ 0 and prices rising with maturity, checked on a grid.
 - **Speed.** Compare at equal accuracy with a tuned, batched Fourier pricer. Not measured yet.
 - **Hedging and calibration.** Claim neither without a direct test: better Greeks did not reliably improve
