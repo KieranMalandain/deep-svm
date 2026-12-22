@@ -56,7 +56,7 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B12](tasks/B12.md) | **External check of the c_b trap** · predict the errors an independent group measured on their DeepSVM rebuild | Merged. Supported, but other smooth ramps also pass |
 | [B13](tasks/B13.md) | **Related work and roadmap** · v1.0.0 → v1.y.z diagnosis → v2.0.0, with the integrated-variance base scored untrained | Merged (`f484245`). [Roadmap](../../ROADMAP.md) |
 | [B14](tasks/B14.md) | **Seeds 29 and 43** · R and B against seed 17, and B11's criteria per seed; rules fixed before scoring | Training on Colab (`v0.3.0rc4`) |
-| [B15](tasks/B15.md) | **Release documents** · every live document true for v1.0.0, changelog and PR drafts | Running |
+| [B15](tasks/B15.md) | **Release documents** · every live document true for v1.0.0, changelog and PR drafts | Merged. Changelog and PR drafts wait on B14 |
 
 The earlier B04 (Bouchet bring-up) and B05+ (Bouchet production) rows are replaced by the Colab
 plan above. Bouchet bring-up can be revived if access returns: its steps are in the runbook.
