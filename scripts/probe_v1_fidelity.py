@@ -6,9 +6,16 @@ Run from the repo root (at most 8 threads)::
 
 Stages: ``fig3`` (digitize Figure 3, evaluate the runs at B02's inferred states, apply criteria
 1 to 4), ``fig2`` (loss curve, criterion 5), ``fig4`` (residual maps, plan A8), ``plots`` and
-``evidence``. ``all`` runs them in order. Raw outputs go to ``data/b11_fidelity/`` (not committed).
+``evidence``. ``posthoc`` holds the checks added at review and ``table`` prints criteria 1 to 5 per
+run. ``all`` runs everything. Raw outputs go to ``data/b11_fidelity/`` (not committed).
 
-Further runs (seeds 29 and 43) are added by path: ``--run R29=/path/to/baseline_r``. Run ``R`` is
+Further runs (seeds 29 and 43) are added by path. ``seeds`` is the quick route (fig3, fig2, table,
+no Figure 4); give it its own ``--data-dir`` so B11's outputs are not overwritten::
+
+    uv run python scripts/probe_v1_fidelity.py seeds --data-dir data/b11_seeds \\
+        --run R29=/path/to/seed29/baseline_r --run R43=/path/to/seed43/baseline_r
+
+Run ``R`` is
 the v1.0.0 reconstruction; ``B`` is v1.1 and appears only for context.
 
 The original figures are vector Matplotlib PDFs, so curves are read from the content stream and the
@@ -21,6 +28,7 @@ anything (docs/findings/v1_fidelity_2026-12-21.md).
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import re
@@ -40,7 +48,7 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
-from deep_svm.pde import greeks, residual
+from deep_svm.pde import boundary_target, derivatives, greeks, residual
 from deep_svm.reference import Point, fourier
 from deep_svm.train.evaluate import delta_one_sided_limits, model_from_checkpoint
 
@@ -61,7 +69,8 @@ FALLBACK = (0.04, 0.25, 1.0)  # A7 (nu, tau, K)
 # The original's vertices fall on this grid (no node at x = 0).
 XG = np.linspace(-2.0, 2.0, 400)
 BAND = np.abs(XG) <= 0.5
-PT = 1.0 / 9.0  # Matplotlib path simplification bound, points
+PT = 1.0 / 9.0  # Matplotlib path simplification bound, points, perpendicular to the path
+X_PT = 180.0 / 4.4  # Figure 3 points per unit of x
 GAMMA_STEPS = (2.0, 2.0, 1.0)  # B02: fitted to the dashed curves
 CB_NODES = 48
 ANCHOR_X = (-0.15, -0.1, -0.05, -0.005, 0.015, 0.05, 0.1, 0.15)
@@ -245,25 +254,37 @@ def digitize_fig3(pdf: Path) -> dict[str, Any]:
         }
         if col == 0:
             assert (step, first) == (5, -14), "anchor fit disagrees with the printed labels"
+    for (col, row, kind), curve in curves.items():
+        if kind != "nn":
+            continue
+        ppu = info[f"{col}:{row}"]["pt_per_unit"]
+        bounds = [vertical_bound(curve, float(x), ppu) for x in XG]
+        info[f"{col}:{row}"]["vertical_bound_max"] = max(bounds)
+        info[f"{col}:{row}"]["vertical_bound_max_near_strike"] = max(
+            b for x, b in zip(XG, bounds, strict=True) if abs(x) <= 0.03
+        )
     return {"curves": curves, "info": info}
 
 
 def on_grid(curve: Curve, x: Array) -> Array:
-    """Linear interpolation of a polyline, each side of x = 0 separately (no smoothing across)."""
+    """The drawn path: linear interpolation between retained vertices, including beside x = 0.
+
+    Matplotlib drops a vertex that lies within 1/9 pt of the line joining its neighbours, so a
+    missing grid point is read from that line. (Extrapolating one side's last segment instead
+    put the original's Gamma at x = -0.005 far off the drawn curve in columns 2 and 3.)
+    """
+    return np.interp(x, curve[0], curve[1])
+
+
+def vertical_bound(curve: Curve, x: float, pt_per_unit: float) -> float:
+    """Vertical error of the drawn path at ``x``: zero on a retained vertex, else 1/9 pt taken
+    PERPENDICULAR to the chord, so it grows with the chord's slope on the page."""
     cx, cy = curve
-    out = np.empty_like(x)
-    for side, mine in ((x < 0, cx < 0), (x > 0, cx > 0)):
-        sx, sy = cx[mine], cy[mine]
-        out[side] = np.interp(x[side], sx, sy)
-        inner = x[side] > sx.max() if side[0] else x[side] < sx.min()
-        if inner.any():  # beyond the last retained vertex next to 0: extrapolate that segment
-            i, j = (-2, -1) if side[0] else (0, 1)
-            slope = (sy[j] - sy[i]) / (sx[j] - sx[i])
-            vals = out[side]
-            anchor = -1 if side[0] else 0
-            vals[inner] = sy[anchor] + slope * (x[side][inner] - sx[anchor])
-            out[side] = vals
-    return out
+    if np.abs(cx - x).min() < 2e-4:
+        return 0.0
+    j = int(np.searchsorted(cx, x))
+    slope = (cy[j] - cy[j - 1]) * pt_per_unit / ((cx[j] - cx[j - 1]) * X_PT)
+    return float(PT / pt_per_unit * math.hypot(1.0, slope))
 
 
 def original_limits(curve: Curve, bound: float) -> dict[str, float]:
@@ -478,19 +499,20 @@ def evaluate_state(
     state: dict[str, Any],
     models: dict[str, Any],
     orig: dict[str, Any],
+    with_trap: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """All numbers for one column at one state, plus the curves."""
     col = COLUMNS[column]
     nu, tau, k = state["nu"], state["tau"], state["K"]
     ref = reference_curves(col, nu, tau, XG)
-    trap = trap_curves(col, nu, tau, XG)
+    trap = trap_curves(col, nu, tau, XG) if with_trap else None
     curves = orig["curves"]
     o = {row: on_grid(curves[(column, row, "nn")], XG) for row in ("price", "delta", "gamma")}
     bound = {row: orig["info"][f"{column}:{row}"]["simplify_bound"] for row in o}
     r_map = {"price": lambda c: k * c["u"], "delta": lambda c: c["delta"]}
     r_map["gamma"] = lambda c: c["kg"] / k
     refs = {row: f(ref) for row, f in r_map.items()}
-    traps = {row: f(trap) for row, f in r_map.items()}
+    traps = {row: f(trap) for row, f in r_map.items()} if trap is not None else {}
 
     ex, elog = curves[(column, "error", "black")]
     o_peak_i = int(np.argmax(elog))
@@ -513,8 +535,14 @@ def evaluate_state(
         "runs": {},
     }
     keep: dict[str, Any] = {"ref": refs, "trap": traps, "orig": o}
-    for name, model in (*models.items(), ("trap", None)):
-        if model is None:
+    extra = (("trap", None),) if with_trap else ()
+    for name, model in (*models.items(), *extra):
+        if isinstance(model, str):
+            assert model == "payoff"
+            pay = np.where(XG > 0, np.expm1(XG), 0.0)
+            c = {"price": k * pay, "delta": np.where(XG > 0, 1.0, 0.0), "gamma": np.zeros(XG.size)}
+            left, right = 0.0, 1.0
+        elif model is None:
             c = traps
             left = float(trap_curves(col, nu, tau, np.array([-1e-6]))["delta"][0])
             right = float(trap_curves(col, nu, tau, np.array([1e-6]))["delta"][0])
@@ -566,6 +594,15 @@ def evaluate_state(
                 "median_abs_log10_diff_band": float(np.median(np.abs(log_diff)[BAND])),
             },
             "gamma_next_to_strike": {
+                "x": [float(XG[i]) for i in near],
+                "original_vertical_bound": [
+                    vertical_bound(
+                        curves[(column, "gamma", "nn")],
+                        float(XG[i]),
+                        orig["info"][f"{column}:gamma"]["pt_per_unit"],
+                    )
+                    for i in near
+                ],
                 "original": [float(o["gamma"][i]) for i in near],
                 "run": [float(c["gamma"][i]) for i in near],
             },
@@ -652,6 +689,12 @@ def cmd_fig3(figures: Path, runs: dict[str, Path]) -> None:
         columns.append(
             {
                 "summary": summary,
+                "summary_refined": {
+                    name: summarise(
+                        [s for s in plausible if s["state"]["source"].endswith(":refined")], name
+                    )
+                    for name in (*runs, "trap")
+                },
                 "ranges": ranges,
                 "plausible_states": [s["state"] for s in plausible],
                 "n_plausible": len(plausible),
@@ -737,7 +780,7 @@ def cmd_fig2(figures: Path, runs: dict[str, Path]) -> None:
         o = result["original"]
         ratios = {
             "adam_end_ma100_over_orig": adam_end / o["adam_end"],
-            "adam_end_whole_pool_over_orig": summary["phases"]["adam_end"]["total"] / o["adam_end"],
+            "adam_end_whole_pool_over_orig": float(lb[0, 1]) / o["adam_end"],
             "final_over_orig": final / o["final"],
         }
         passes = all(
@@ -750,7 +793,8 @@ def cmd_fig2(figures: Path, runs: dict[str, Path]) -> None:
             events.append(after / before)
         result["runs"][name] = {
             "adam_end_ma100": adam_end,
-            "adam_end_whole_pool": summary["phases"]["adam_end"]["total"],
+            "adam_end_whole_pool": float(lb[0, 1]),  # first L-BFGS closure, frozen pools
+            "adam_end_last_minibatch": summary["phases"]["adam_end"]["total"],
             "final": final,
             "ratios": ratios,
             "c5_pass": passes,
@@ -781,6 +825,7 @@ BOTTOM = (
 )
 PRINTED = (7.565e-11, 1.805e-10, 3.003e-10, 1.4e-8, 4.4e-9, 1.1e-11)
 PANELS = ("top_left", "top_mid", "top_right", "bot_left", "bot_mid", "bot_right")
+PANEL_NOTE = {"bot_left": " (r = 0.10, outside Table I)", "bot_mid": " (kappa = 0.14, outside)"}
 XM = np.linspace(-2.0, 2.0, 201)
 NM = np.linspace(0.0, 0.8, 81)
 INBOX = (NM >= 0.01) & (NM <= 0.4)  # the training range of nu
@@ -1049,6 +1094,221 @@ def cmd_fig4(figures: Path, runs: dict[str, Path], only: tuple[str, ...]) -> Non
 
 
 # ---------------------------------------------------------------------------------------------
+# Post hoc checks (added at review, after the criteria had been applied; none changes a verdict)
+# ---------------------------------------------------------------------------------------------
+
+PILOTS = Path.home() / "deep-svm-runs/b04m_pilot"  # PILOT: warp B, L-BFGS cut at 500
+TROUGH_CHECKPOINTS = (
+    "ckpt_adam_end",
+    "ckpt_lbfgs_000250",
+    "ckpt_lbfgs_001000",
+    "ckpt_lbfgs_002500",
+    "ckpt_lbfgs_004000",
+    "ckpt_final",
+)
+
+
+def discriminating_power(orig: dict[str, Any], run: Path) -> dict[str, Any]:
+    """C1 to C4 for models that are not the reconstruction, over the same plausible states."""
+    models: dict[str, Any] = {"payoff": "payoff"}
+    models["R_adam_end"] = model_from_checkpoint(run / "ckpt_adam_end.pt")[0]
+    for pilot in ("ctl", "bs", "a010", "a030"):
+        models[pilot] = model_from_checkpoint(PILOTS / pilot / "ckpt_final.pt")[0]
+    out: dict[str, Any] = {name: [] for name in models}
+    for column in range(3):
+        states = [
+            evaluate_state(column, state, models, orig, with_trap=False)[0]
+            for state in plausible_states(column)
+        ]
+        primary = next(s for s in states if s["state"]["source"] == f"column{column + 1}:refined")
+        for name in models:
+            entry = summarise(states, name)
+            entry["c3"]["states_with_signs"] = sum(
+                s["runs"][name]["criteria"]["c3"]["signs"] for s in states
+            )
+            entry["c2"]["primary"] = primary["runs"][name]["criteria"]["c2"]["value"]
+            out[name].append(entry)
+        print(f"post hoc: discriminating power, column {column + 1}", flush=True)
+    return out
+
+
+def strike_and_wing(orig: dict[str, Any], run: Path) -> list[dict[str, Any]]:
+    """Per column, at B02's column state: bare payoff, L-BFGS stages, far-left wing."""
+    out = []
+    models = {name: model_from_checkpoint(run / f"{name}.pt")[0] for name in TROUGH_CHECKPOINTS}
+    for column in range(3):
+        state = plausible_states(column)[0]
+        assert state["source"] == f"column{column + 1}:refined"
+        col, nu, tau, k = COLUMNS[column], state["nu"], state["tau"], state["K"]
+        ref = reference_curves(col, nu, tau, XG)
+        delta = on_grid(orig["curves"][(column, "delta", "nn")], XG)
+        payoff_delta = np.where(XG > 0, 1.0, 0.0)
+        curves = {name: model_curves(m, col, nu, tau) for name, m in models.items()}
+        final = curves["ckpt_final"]
+        ratios = {
+            label: rmse(delta, payoff_delta, mask) / rmse(delta, final["delta"], mask)
+            for label, mask in (("all", None), ("band", BAND))
+        }
+        ex, elog = orig["curves"][(column, "error", "black")]
+        err = np.abs(k * (final["u"] - ref["u"]))
+        left = XG <= -0.5
+        out.append(
+            {
+                "payoff_over_run_delta_distance": ratios,
+                "gamma_extrema": {
+                    name: {key: lobes(c["kg"] / k)[key] for key in ("peak", "trough")}
+                    for name, c in curves.items()
+                },
+                "wing": {
+                    "at_minus_2": {"original": float(10 ** elog[0]), "run": float(err[0])},
+                    "max_x_le_minus_0.5": {
+                        "original": float(10 ** np.interp(XG[left], ex, elog).max()),
+                        "run": float(err[left].max()),
+                    },
+                },
+            }
+        )
+    return out
+
+
+def loss_under_readings(run: Path, original: dict[str, float]) -> dict[str, Any]:
+    """Whole-pool loss of the stored checkpoints under other readings of Eqs. 11 to 13."""
+    out: dict[str, Any] = {}
+    for stage, key in (("ckpt_adam_end", "adam_end"), ("ckpt_final", "final")):
+        model, payload = model_from_checkpoint(run / f"{stage}.pt")
+        pools = payload["pools"]
+        e = {}
+        for name in ("interior", "atm"):
+            branch = pools[name]["branch"].double().numpy()
+            trunk = pools[name]["trunk"].double().numpy()
+            e[name] = residual_squared(model, branch, trunk)
+        branch_b = pools["boundary"]["branch"].double()
+        trunk_b = pools["boundary"]["trunk"].double()
+        with torch.no_grad():
+            gap = model(branch_b, trunk_b) - boundary_target(branch_b, trunk_b)
+        boundary = float((gap**2).mean())
+
+        def term(v: Array) -> float:
+            return float(v.mean() + 0.1 * (v**2).mean())
+
+        totals = {
+            "as_run": term(e["interior"]) + term(e["atm"]) + boundary,
+            "no_atm_term": term(e["interior"]) + boundary,
+            "atm_pooled_into_interior": term(np.concatenate([e["interior"], e["atm"]])) + boundary,
+        }
+        out[key] = {
+            name: {"total": v, "over_original": v / original[key]} for name, v in totals.items()
+        }
+    return out
+
+
+def box_and_feller(run: Path) -> dict[str, Any]:
+    """Which plotted parameter sets lie inside Table I and pass Feller; what training saw."""
+    payload = model_from_checkpoint(run / "ckpt_final.pt")[1]
+    branch = torch.cat([p["branch"] for p in payload["pools"].values()]).numpy()
+    low = np.array([0.5, 0.01, 0.1, -0.95, 0.0])
+    high = np.array([3.0, 0.20, 1.0, -0.05, 0.08])
+    panels = {f"fig3_column_{i + 1}": c for i, c in enumerate(COLUMNS)}
+    panels |= {f"fig4_{n}": c for n, c in zip(PANELS[3:], BOTTOM, strict=True)}
+    return {
+        "training_pools_min_feller_margin": float(
+            (2 * branch[:, 0] * branch[:, 1] - branch[:, 2] ** 2).min()
+        ),
+        "panels": {
+            name: {
+                "feller_margin": 2 * c[0] * c[1] - c[2] ** 2,
+                "inside_table_1": bool(np.all((np.array(c) >= low) & (np.array(c) <= high))),
+            }
+            for name, c in panels.items()
+        },
+    }
+
+
+def derivative_check(run: Path) -> dict[str, float]:
+    """Plan A8: autodiff against centred differences in physical coordinates, bottom panels."""
+    model = model_from_checkpoint(run / "ckpt_final.pt")[0]
+    points = [
+        (x, nu, tau)
+        for x in (-1.0, -0.2, -0.02, 0.02, 0.2, 1.0)
+        for nu in (0.05, 0.2, 0.6)
+        for tau in (0.1, 0.5, 0.9)
+    ]
+    trunk = torch.tensor(points, dtype=F64)
+    worst: dict[str, float] = {}
+    h = 1e-4
+    step = torch.eye(3, dtype=F64) * h
+    for params in BOTTOM:
+        branch = torch.tensor(params, dtype=F64).repeat(len(points), 1)
+        d = derivatives(model, branch, trunk, create_graph=False)
+
+        def u(shift: torch.Tensor, b: torch.Tensor = branch) -> torch.Tensor:
+            with torch.no_grad():
+                return model(b, trunk + shift)
+
+        dx, dn, dt = step[0], step[1], step[2]
+        fd = {
+            "u_x": (u(dx) - u(-dx)) / (2 * h),
+            "u_nu": (u(dn) - u(-dn)) / (2 * h),
+            "u_tau": (u(dt) - u(-dt)) / (2 * h),
+            "u_xx": (u(dx) - 2 * u(0 * dx) + u(-dx)) / h**2,
+            "u_nunu": (u(dn) - 2 * u(0 * dn) + u(-dn)) / h**2,
+            "u_xnu": (u(dx + dn) - u(dx - dn) - u(dn - dx) + u(-dx - dn)) / (4 * h**2),
+        }
+        for name, value in fd.items():
+            gap = float((getattr(d, name) - value).abs().max())
+            worst[f"{name}_max_abs_diff"] = max(worst.get(f"{name}_max_abs_diff", 0.0), gap)
+    return worst
+
+
+def cmd_posthoc(figures: Path, runs: dict[str, Path]) -> None:
+    orig = digitize_fig3(figures / "price_resid_greeks_grid.pdf")
+    two = json.loads((OUT / "fig2.json").read_text())
+    original = two["original"]
+    result: dict[str, Any] = {
+        "note": "post hoc: added at review, after the criteria had been applied",
+        "discriminating_power": discriminating_power(orig, runs["R"]),
+        "strike_and_wing": strike_and_wing(orig, runs["R"]),
+        "loss_readings": {n: loss_under_readings(p, original) for n, p in runs.items()},
+        "lbfgs_reduction": {
+            "original": original["adam_end"] / original["final"],
+            **{n: v["adam_end_whole_pool"] / v["final"] for n, v in two["runs"].items()},
+        },
+        "box_and_feller": box_and_feller(runs["R"]),
+        "derivative_check_fig4_bottom": derivative_check(runs["R"]),
+    }
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "posthoc.json").write_text(json.dumps(result, indent=1))
+
+
+def cmd_table(runs: dict[str, Path]) -> None:
+    """Compact per-run table of criteria 1 to 5 over the plausible states."""
+    three = json.loads((OUT / "fig3.json").read_text())["columns"]
+    two = json.loads((OUT / "fig2.json").read_text())["runs"]
+
+    def cell(entry: dict[str, Any], crit: str) -> str:
+        e = entry[crit]
+        word = {"pass": "pass", "fail": "FAIL", "state-dependent": "dep"}[e["verdict"]]
+        counts = f"{e['states_passing']}/{e['states']}"
+        if crit == "c1":
+            return f"{word} {counts}"
+        return f"{word} {counts} [{e['min']:.3g}, {e['max']:.3g}]"
+
+    print("| run | criterion | column 1 | column 2 | column 3 |")
+    print("| --- | --- | --- | --- | --- |")
+    for name in runs:
+        for crit in ("c1", "c2", "c3", "c4"):
+            cells = " | ".join(cell(c["summary"][name], crit) for c in three)
+            print(f"| {name} | {crit.upper()} | {cells} |")
+        v = two[name]
+        word = "pass" if v["c5_pass"] else "FAIL"
+        print(
+            f"| {name} | C5 | {word}: Adam end {v['ratios']['adam_end_ma100_over_orig']:.3g}, "
+            f"final {v['ratios']['final_over_orig']:.3g} | | |"
+        )
+    print("C1-C4: verdict, states passing, [min, max] of the criterion's value. 'dep' = mixed.")
+
+
+# ---------------------------------------------------------------------------------------------
 # Plots
 # ---------------------------------------------------------------------------------------------
 
@@ -1067,7 +1327,7 @@ def cmd_plots(runs: dict[str, Path]) -> None:
         "trap": ("payoff + c_b", "tab:green", ":"),
         "orig": ("Original DeepSVM (digitized)", "black", "-"),
     }
-    palette = iter(["tab:red", "tab:blue", "tab:purple", "tab:orange", "tab:brown"])
+    palette = itertools.cycle(["tab:red", "tab:blue", "tab:purple", "tab:orange", "tab:brown"])
     for name in runs:
         style[name] = (f"Our {name}", next(palette), "-")
     shown = ["ref", "trap", "orig", "R"]
@@ -1130,7 +1390,7 @@ def cmd_plots(runs: dict[str, Path]) -> None:
             ax = axes[2 * r + block, c]
             im = ax.imshow(values, origin="lower", extent=extent, aspect="auto",
                            vmin=info["vmin_log10"], vmax=info["vmax_log10"])  # fmt: skip
-            ax.set_title(f"{label}: {panel}", fontsize=9)
+            ax.set_title(f"{label}: {panel}{PANEL_NOTE.get(panel, '')}", fontsize=9)
     assert im is not None
     fig.colorbar(im, ax=axes, label="log10 residual MSE", shrink=0.6)
     fig.savefig(FIGDIR / "b11_fig4_maps.png", dpi=80)
@@ -1152,7 +1412,7 @@ def rounded(obj: Any, digits: int = 5) -> Any:
     return obj
 
 
-def cmd_evidence(runs: dict[str, Path]) -> None:
+def cmd_evidence(runs: dict[str, Path], path: Path) -> None:
     payload = {
         "task": "B11",
         "status": "states INFERRED",
@@ -1160,42 +1420,60 @@ def cmd_evidence(runs: dict[str, Path]) -> None:
         "fig3": json.loads((OUT / "fig3.json").read_text()),
         "fig2": json.loads((OUT / "fig2.json").read_text()),
         "fig4": json.loads((OUT / "fig4.json").read_text()),
+        "posthoc": json.loads((OUT / "posthoc.json").read_text()),
     }
     text = json.dumps(rounded(payload), separators=(",", ":"))
     assert len(text) <= 200_000, len(text)
-    EVIDENCE.write_text(text + "\n")
-    print(f"{EVIDENCE}: {len(text)} bytes")
+    path.write_text(text + "\n")
+    print(f"{path}: {len(text)} bytes")
 
 
 def main() -> None:
+    global OUT, FIGDIR
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    parser.add_argument("stage", choices=("fig3", "fig2", "fig4", "plots", "evidence", "all"))
+    stage_names = ("fig3", "fig2", "fig4", "posthoc", "table", "plots", "evidence")
+    parser.add_argument("stage", choices=(*stage_names, "seeds", "all"))
     parser.add_argument(
         "--figures-dir", type=Path, default=Path("docs/original-paper/Final_Report/Figures")
     )
     parser.add_argument("--run", action="append", default=[], help="NAME=run directory")
     parser.add_argument("--fig4-runs", default="R", help="comma-separated run names for Figure 4")
+    parser.add_argument("--data-dir", type=Path, default=OUT, help="raw outputs")
+    parser.add_argument("--plot-dir", type=Path, default=FIGDIR)
+    parser.add_argument("--evidence", type=Path, default=EVIDENCE)
     parser.add_argument("--threads", type=int, default=8)
     args = parser.parse_args()
     torch.set_num_threads(min(args.threads, 8))
+    OUT, FIGDIR = args.data_dir, args.plot_dir
     runs = {"R": PROD / "baseline_r", "B": PROD / "baseline_b"}
     for item in args.run:
-        name, _, path = item.partition("=")
+        name, sep, path = item.partition("=")
+        if not sep or not name or name in ("trap", "orig", "ref"):
+            parser.error(f"--run wants NAME=PATH with a new name, got {item!r}")
         runs[name] = Path(path).expanduser()
-    stages = ("fig3", "fig2", "fig4", "plots", "evidence") if args.stage == "all" else (args.stage,)
-    for stage in stages:
+        if not (runs[name] / "ckpt_final.pt").is_file():
+            parser.error(f"no ckpt_final.pt in {runs[name]}")
+    groups = {
+        "seeds": ("fig3", "fig2", "table"),
+        "all": ("fig3", "fig2", "fig4", "posthoc", "table", "plots", "evidence"),
+    }
+    for stage in groups.get(args.stage, (args.stage,)):
         if stage == "fig3":
             cmd_fig3(args.figures_dir, runs)
         elif stage == "fig2":
             cmd_fig2(args.figures_dir, runs)
         elif stage == "fig4":
             cmd_fig4(args.figures_dir, runs, tuple(args.fig4_runs.split(",")))
+        elif stage == "posthoc":
+            cmd_posthoc(args.figures_dir, runs)
+        elif stage == "table":
+            cmd_table(runs)
         elif stage == "plots":
             cmd_plots(runs)
         else:
-            cmd_evidence(runs)
+            cmd_evidence(runs, args.evidence)
 
 
 if __name__ == "__main__":

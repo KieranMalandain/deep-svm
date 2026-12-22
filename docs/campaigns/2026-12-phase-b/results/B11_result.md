@@ -10,14 +10,15 @@ SUMMARY: R is faithful to v1.0.0 with listed exceptions: criteria 1, 2, 4, 5 pas
 | **Branch** | `phase-b/B11-v1-fidelity` |
 | **Agent / date** | Claude Sonnet 5.6, 2026-12-21 |
 | **Wall clock** | about 1.2 h (budget: 4 h) |
-| **Commits** | 2, listed below |
+| **Commits** | 3, listed below |
 
 ## 1. What was done
 
 `scripts/probe_v1_fidelity.py` digitizes the original network curves (Fig. 2, 3, 4) from the report's vector PDFs, evaluates
-R and B at B02's inferred states and compares them with the original, the trap solution payoff + c_b and the Fourier reference.
+R and B at B02's inferred states and compares them with the original, the smooth wrong solution payoff + c_b and the Fourier
+reference.
 The write-up is [v1_fidelity_2026-12-21.md](../../../findings/v1_fidelity_2026-12-21.md); numbers are in
-`B11_evidence.json` (63 kB). The criteria and their operational readings were committed (`cd0d759`) before R was evaluated.
+`B11_evidence.json` (78 kB). The criteria and their operational readings were committed (`cd0d759`) before R was evaluated.
 
 ## 2. Definition of Done
 
@@ -58,7 +59,8 @@ All gates passed.
 
 ## 5. What was ruled out, and by what evidence
 
-- That the original priced accurately near the strike: its Delta curve is 21 to 135 times nearer to R than to the true Delta.
+- That the original priced accurately near the strike: its Delta curve is 21 to 135 times nearer to R than to the true Delta, and
+  5 to 6 times nearer to R than to the bare payoff.
 - That Figure 3 can identify the sampling warp: B agrees with the original as well as R does.
 - That the report's printed Fig. 4 MSEs are a plain mean, geometric mean or median of its maps: none of these reproduces them.
 
@@ -75,7 +77,9 @@ All gates passed.
 
 ## 7. Observations
 
-- R's deep out-of-the-money error is 10 to 10⁷·⁵ times the original's at x = −2. No criterion covers it.
+- R's deep out-of-the-money error is 10 to 10⁷·⁵ times the original's at x = −2 (both below 1e-10 of strike). No criterion
+  covers it.
+- Criterion 5 would fail for R (not for B) if the ATM points had no separate loss term.
 - In the bottom-left Fig. 4 panel (r = 0.10, outside the training range) R's median residual is 55 times the original's.
 - A Fourier midpoint spacing of 0.25 aliases at about 3.5e-6 in price. The script uses 0.0625.
 
@@ -87,10 +91,24 @@ NONE.
 
 ```text
 cd0d759  Fix how the B11 fidelity criteria are read before any comparison is computed
-(second)  this result, the script, evidence, findings, figures and the PROJECT_STATE line
+e695381  this result, the script, evidence, findings, figures and the PROJECT_STATE line
+(third)  review fixes
 ```
 
 ## 10. Files changed
 
 `scripts/probe_v1_fidelity.py`, `docs/findings/v1_fidelity_2026-12-21.md`, `docs/findings/figures/b11_*.png` (4),
 `docs/campaigns/2026-12-phase-b/results/B11_{result.md,evidence.json}`, `docs/PROJECT_STATE.md`.
+
+## 11. Review
+
+APPROVE-WITH-FIXES. Criteria 1 to 4 were reproduced by the reviewer with independent code; no criterion or verdict changed.
+Fixed: the original's curves are now read along the drawn line at dropped vertices (column 2 and 3 Gamma beside the strike,
+Gamma RMSE, figures); whole-pool Adam-end loss is the first L-BFGS closure; post hoc discrimination table; box and Feller
+status; all exceptions and the criterion 5 loss-reading dependence moved into the Answer; `seeds` stage and per-run table for
+seeds 29 and 43. Where my numbers differ from the review's: with no ATM term or a pooled ATM, the final-loss ratios are 0.29
+and 0.32 (review 0.27, 0.31; the fourth-moment term is kept here); the largest wing error on the grid is 3.2e-4 (review
+3.5e-4, which includes x = −0.5 itself); C3 lobe signs hold for every network scored, so they separate only the bare payoff.
+
+The model is Claude Sonnet 5.6. Commits `cd0d759` and `e695381` carry a "Sonnet 5.5" trailer taken from the task prompt;
+pushed history is not rewritten.
