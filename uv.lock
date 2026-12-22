@@ -141,7 +141,7 @@ wheels = [
 
 [[package]]
 name = "deep-svm"
-version = "1.0.0"
+version = "1.4.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },

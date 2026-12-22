@@ -16,8 +16,18 @@ a downstream reader relies on (a public API, the published schema, a CLI command
 or flag, an exit code); MINOR for additions; PATCH for fixes. Say who is
 affected by a MAJOR change and what they must do.
 
-## Unreleased
+## 1.4.0rc1 · pre-release on `epic/v1y` (2026-12-22)
 
+The pin for the next Colab session: model step v1.4 (seed 17) and V2-B at seeds 29 and 43. **Why this number:**
+`v1.0.0` made the tag also the model version, and this session trains model step v1.4. `v1.1.0` to `v1.3.0` were
+never released. None of these runs is trained yet. No CLI command, flag, `schema.py` column or exit code changed, and
+existing config fingerprints are unchanged.
+
+- **Tooling.** C04: `config/baseline_b_bs_s29.yaml` and `_s43.yaml` (`baseline_b_bs.yaml` with only the seed
+  changed). Both Colab drivers default `TAG` to `v1.4.0rc1`, and the training driver's `RUNS` to this session's three
+  configs.
+- **Fix.** The preflight built its network without `model.base`, so a config with another base was checked and timed
+  as Eq. 10. It now builds the configured one. Eq. 10 results are unchanged.
 - **V2-B scored** (C01, [findings](docs/findings/v2b_production_2026-12.md)). The full-length Black–Scholes-base run (seed 17)
   has lower headline price and Delta error than its own untrained base and than the untrained integrated-variance
   base. Its Gamma is 2.5% better than its own base, only at the last checkpoint, and worse than the integrated-variance base. This updates the
