@@ -1,5 +1,5 @@
-"""deep_svm — deep-svm is a physics-informed deep operator network
-for O(1) option pricing under the Heston stochastic volatility model (SVM)
+"""deep_svm — a rebuild of DeepSVM, a physics-informed deep operator network
+for European calls under the Heston model, errors included.
 
 Layout discipline (REPO_BUILD_GUIDE §4.1):
   src/  is imported and tested. NEVER run directly.

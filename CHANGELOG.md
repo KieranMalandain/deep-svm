@@ -18,13 +18,16 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
-### Draft of v1.0.0 · the DeepSVM paper model, rebuilt with its errors
+## 1.0.0 · the DeepSVM paper model, rebuilt with its errors (Phase B, 2026-12-22)
 
 **Do not use this model to price options or to hedge them.** It is released as a measured baseline.
 
 **What it is.** Run R (`config/baseline_r.yaml`, seed 17), trained on the Heston equation with no price
-data. It was trained at `v0.3.0rc3`; the training code and this config have not changed since. No trained
+data. It was trained at `v0.3.0rc3` with
+`run.py train --config config/baseline_r.yaml --chunk-size 65536`; the training code and this config have not
+changed since. The chunk size is part of the checkpoint's fingerprint, so that differs from the file's own. No trained
 weights, validation data or labels are in the repository. The weights are to follow later on Hugging Face.
+The code is now under the MIT licence.
 
 **Fidelity: faithful with listed exceptions.** It is a reconstruction that, at inferred Figure 3 states and
 on each of three training seeds, reproduces the report's price and Delta curves, including the spurious unit
@@ -58,7 +61,7 @@ the other two seeds agree):
 - Delta and Gamma at τ ≤ 0.05 are unscored (no accepted reference values). Training covered ν ≤ 0.4 and
   Feller-passing parameters only.
 - Cause: the loss never sees the point source that the payoff's kink puts into the equation. The model sits
-  close to one of many smooth, wrong, near-zero-loss solutions. Ten times more L-BFGS did not help.
+  close to one of many smooth, wrong, near-zero-loss solutions. Ten times more L-BFGS did not help (tested on seed 17 only).
 
 **Who is affected.** Anyone who reads a price or a sensitivity from this model. Coming from `v0.2.0`, nothing
 has to change: no CLI command, flag, `schema.py` column or exit code was added, removed or redefined, and
@@ -69,12 +72,12 @@ this release.
 **Added in Phase B** (details in the `rc` entries and [findings](docs/findings/)):
 
 - Full-length R and B runs on a Colab A100, with the tooling to train unattended and fetch results.
-  R and B (the corrected sampling formula) differ by no amount that matters on three seeds: B's at-the-money
+  R and B (the corrected sampling formula) differ by no amount that matters in accuracy on three seeds: B's at-the-money
   price error is within 0.2% of R's on each.
 - An optional `model.base` config key that changes the price formula. The default, `eq10`, is the paper's
   and is the only one that is v1.0.0. Smoother bases, tried in short pilots, restore the at-the-money time
   value, but do worse on Gamma and far from the strike.
-- *Pending:* the full-length Black–Scholes-base run (V2-B) is complete and not yet scored.
+- A full-length run with the Black–Scholes base (V2-B) is trained but not yet scored. It is not part of v1.0.0.
 - The fidelity comparison with the original figures; a check on another group's DeepSVM rebuild, whose
   errors are consistent with the same explanation without proving it; and an untrained-formula baseline
   that beats every model scored so far on headline price, Delta and Gamma (published prior art).

@@ -28,7 +28,8 @@ Sources: [findings](findings/), [related work](findings/related_work_2026-12.md)
 - At the strike it keeps about 9% of the true time value: 0.0104 against 0.1198.
 - Delta jumps by exactly 1 at the strike, for any weights.
 - KΓ barely beats predicting zero, and is 5% worse than it at the money.
-- Ten times more L-BFGS cut the loss 3.7–5.3 times and moved no slice's average error by more than 6%.
+- Ten times more L-BFGS cut the loss 3.7–5.3 times and moved no slice's average error by more than 6%
+  (seed 17 only).
 
 **Why.** The payoff's kink puts a point source, (ν/2)δ(x), into the equation. Automatic differentiation
 never sees it, so the loss admits smooth, wrong, near-zero-loss solutions. The trained models sit close to
@@ -93,7 +94,7 @@ v2 changes the learned map: its inputs, output head or internal structure.
 
 | Step, parent | Hypothesis | Single change | Proposed test | Units |
 |---|---|---|---|---|
-| **v1.1**, v1.0.0 | The misprinted warp causes the errors | Warp R → B | ATM price MAE 10% lower at all three seeds. **Fail:** +0.2%, +0.1%, −0.1% | done |
+| **v1.1**, v1.0.0 | The misprinted warp causes the errors | Warp R → B | ATM price MAE 10% lower at all three seeds. **Fail:** 0.2% and 0.1% lower, then 0.1% higher | done |
 | **v1.2**, v1.1 | Softplus causes them | Softplus → signed | Ratio 0.8–1.2. The pilot failed | 6, with D1 |
 | **v1.3**, v1.2 | A smooth base restores the source | Payoff → √ν base | B10's: beat its bare base on headline price, Delta, KΓ; accurate at the money | pending, then 12 |
 | **v1.4**, v1.3 | A better base leaves an easier problem | √ν → w | Parent: headline price, Delta, KΓ 25% lower. Base: rule above | 6 + 12 (+12 parent) |

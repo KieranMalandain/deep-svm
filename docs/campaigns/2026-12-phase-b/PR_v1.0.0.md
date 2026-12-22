@@ -1,6 +1,6 @@
 # Release v1.0.0: the DeepSVM paper model, rebuilt with its errors
 
-*Draft for the `epic/phase-b` → `main` PR. Places marked **Pending** must be filled or removed before it opens.*
+*Text of the `epic/phase-b` → `main` PR.*
 
 ## What
 
@@ -38,8 +38,8 @@ By the rules fixed in [B14](tasks/B14.md) before scoring, no seed adds a failure
 R passes criterion 5 at seed 29 with little room (final loss 2.92 times the original's, limit 3), and run B,
 which is not released, fails it at seeds 29 and 43.
 
-**Pending V2-B:** the full-length Black–Scholes-base run is complete and not yet scored. It is not part of
-v1.0.0.
+**Not included:** a full-length run with a Black–Scholes base (V2-B) is trained but not yet scored. It is not
+part of v1.0.0.
 
 ## Exceptions and limits
 
@@ -87,5 +87,4 @@ it on the final SHA (`gh workflow run ci.yml --ref epic/phase-b`).
 Already decided by Kieran (2026-12-21): MIT licence; release without weights, and publish them later on
 Hugging Face.
 
-Before merge: set the version to `1.0.0` in `pyproject.toml` and `uv.lock`, and move the changelog draft under
-its version heading. Tag after merge. `Q-B04` is answered.
+The version is `1.0.0` in `pyproject.toml` and `uv.lock`. Tag `v1.0.0` on `main` after the merge. `Q-B04` is answered.

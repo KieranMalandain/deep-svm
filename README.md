@@ -12,7 +12,7 @@ figures. The original code and weights are lost.
 It is **faithful with listed exceptions**, on each of three training seeds and at Figure 3 states we had to infer. It
 has the paper's unit jump in Delta at the strike, its price and Delta curves, and its peak price error within 13%.
 It does not reproduce the original's Gamma next to the strike, its printed Figure 4 residuals, or some of
-its residual maps. Settings the paper leaves out were chosen by us.
+its residual maps (Figure 4 was compared on one seed only). Settings the paper leaves out were chosen by us.
 The [fidelity record](docs/findings/v1_fidelity_2026-12-21.md) lists every exception.
 
 ![Price, error, Delta and Gamma around the strike for the original DeepSVM, our rebuild and the true values](docs/findings/figures/b11_fig3_zoom.png)

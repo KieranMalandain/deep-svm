@@ -7,11 +7,11 @@ the paper model rebuilt with its errors. It is not a usable pricer. Order of wor
 confirm v1.0.0; diagnose the errors in v1.y.z; then improve the architecture in v2.y.z. The agreed steps
 and decisions are in the **[roadmap](ROADMAP.md)** (`Q-B04`, answered 2026-12-21).
 
-1. Release v1.0.0: R is faithful with listed exceptions on seeds 17, 29 and 43 (B11, B14). B15 makes the documents true and
-   drafts the [PR](campaigns/2026-12-phase-b/PR_v1.0.0.md). The version bump, PR, merge and tag remain.
-2. Pending: the full-length V2-B run is complete and not yet scored. The changelog and PR drafts mark what waits
-   on it.
-3. Gate B: conditions 1 to 3 have three-seed evidence (B05, B14); freezing B remains.
+1. Release v1.0.0: R is faithful with listed exceptions on seeds 17, 29 and 43 (B11, B14). The documents (B15), version
+   and [PR text](campaigns/2026-12-phase-b/PR_v1.0.0.md) are ready. Kieran reviews, merges and tags.
+2. Pending: the full-length V2-B run is complete and not yet scored. It is not part of v1.0.0.
+3. Gate B: conditions 1 to 3 have three-seed evidence (B05, B14); freezing B remains, and Kieran decides it with
+   the PR.
 4. Start the v1.y ladder after the v1.0.0 release (`Q-B04` is answered: all seven recommendations accepted).
 5. Also after the release: scope the problem that follows Heston (roadmap section 5). No training yet.
 

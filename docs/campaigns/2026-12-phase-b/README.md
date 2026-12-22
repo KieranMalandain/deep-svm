@@ -33,7 +33,7 @@ pre-release pins on this epic, tagged by Kieran (build guide §16.5, step 4). Th
 [changelog header](../../../CHANGELOG.md) says how model versions and tags relate.
 
 **Order of work (Kieran, 2026-12-21).** First confirm a faithful rebuild of DeepSVM v1.0.0, errors
-included (run R; B11: faithful with listed exceptions on seed 17). Then diagnose the errors through
+included (run R; B11: faithful with listed exceptions, on three seeds). Then diagnose the errors through
 v1.y.z. Then architecture improvements as v2.y.z. The V2 results so far (B05M, and the V2-B run on
 Colab) are exploratory and are parked until the release.
 
@@ -52,11 +52,11 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B10](tasks/B10.md) | **Full-length V2-B config** (Q-B03 answered: add one run) and the driver's uv-path fix | Merged (`0610be3`); first tag with it: `v0.3.0rc4` |
 | [B05](tasks/B05.md) | **Seed 17, R and B, on Colab** (`v0.3.0rc3`), then evaluation on the Mac | Merged (`9810b98`) after Opus review. R ≈ B (both sit close to c_b); ATM shortfall unchanged at full length |
 | [B05M](tasks/B05M.md) | **V2 pilot evaluation (Q-B02 test)** · five-arm comparison (Eq. 10 B, ctl, V2-A ε 0.10/0.30, V2-B) by τ band and ν, bounds, Delta near the strike | Merged (`b5c91b3`) after Opus review; raised Q-B03 |
-| [B11](tasks/B11.md) | **v1.0.0 fidelity check** · original Fig. 2–4 network curves against our R, with criteria fixed in advance | Merged. Faithful with listed exceptions (seed 17) |
+| [B11](tasks/B11.md) | **v1.0.0 fidelity check** · original Fig. 2–4 network curves against our R, with criteria fixed in advance | Merged. Faithful with listed exceptions |
 | [B12](tasks/B12.md) | **External check of the c_b trap** · predict the errors an independent group measured on their DeepSVM rebuild | Merged. Supported, but other smooth ramps also pass |
 | [B13](tasks/B13.md) | **Related work and roadmap** · v1.0.0 → v1.y.z diagnosis → v2.0.0, with the integrated-variance base scored untrained | Merged (`f484245`). [Roadmap](../../ROADMAP.md) |
-| [B14](tasks/B14.md) | **Seeds 29 and 43** · R and B against seed 17, and B11's criteria per seed; rules fixed before scoring | Training on Colab (`v0.3.0rc4`) |
-| [B15](tasks/B15.md) | **Release documents** · every live document true for v1.0.0, changelog and PR drafts | Merged. Changelog and PR drafts wait on B14 |
+| [B14](tasks/B14.md) | **Seeds 29 and 43** · R and B against seed 17, and B11's criteria per seed; rules fixed before scoring | Merged after Opus review. Seeds agree with seed 17; v1.1 (sampling) fails its test |
+| [B15](tasks/B15.md) | **Release documents** · every live document true for v1.0.0, changelog and PR drafts | Merged |
 
 The earlier B04 (Bouchet bring-up) and B05+ (Bouchet production) rows are replaced by the Colab
 plan above. Bouchet bring-up can be revived if access returns: its steps are in the runbook.

@@ -40,8 +40,9 @@ Column 1's Gamma trough: −2.25, −2.04, −2.02 (R, seeds 17, 29, 43). The or
 
 ## 3. The gate
 
-Command: `bash /private/tmp/claude-501/s/398956995503/scratchpad/orch/gate.sh` (not committed; the static steps and
-tests of `scripts/check.py`, the test files in parallel groups). `scripts/check.py` itself was not run.
+The task ran the static steps and tests of `scripts/check.py` through an uncommitted wrapper that splits the test files
+into parallel groups. At review, `scripts/check.py` itself was run in a fresh clone of the task's tip (`ad58e7d`): lockfile,
+ruff lint, ruff format, pyrefly and pytest all PASS (307 passed, 3 deselected). The wrapper's output:
 
 ```text
 static:  INFO 0 errors (39 warnings, 377 suppressed)
@@ -78,3 +79,9 @@ Final whole-pool loss: R 1.618e-5, 2.150e-5, 1.713e-5; B 1.916e-5, 2.429e-5, 2.6
 - `seed17_production_2026-12-21.md` is left as the seed-17 record; some of its single-seed remarks do not repeat (listed
   in the seeds findings).
 - The Phase B README task table is left to the orchestrator.
+
+## Review
+
+Independent review (Opus, 2026-12-21): approve with fixes. With separate code it reproduced all six runs' errors to the
+printed digits, criteria 2 to 4 for the R seeds, and the final losses to about 1e-14 relative. It confirmed that the runs
+are distinct seeds of the same code. Its text fixes were applied at integration.
