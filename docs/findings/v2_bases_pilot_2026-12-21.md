@@ -220,6 +220,7 @@ Each trained model against its own untrained base (`DeepONet.base_value` with he
 bs 0.016 → 0.012; over |x| ≤ 0.05 the trained model beats its base on 85% (a010), 90% (a030), 68% (bs) of points.
 
 Reading, in the order the numbers force:
+- *2026-12-22: the next two bullets are true at 500 iterations; for full-length bs see [C01](v2b_production_2026-12.md).*
 - **bs's gain is mostly the base.** Trained bs is *worse than its own untrained base* on headline price (4.68e-3 against 3.25e-3), Delta (2.04e-2 against 1.01e-2) and KΓ (0.303 against 0.060), and on the
   low-ν, wing and high-|x| slices; it is better only near the money (ATM price 1.97e-3 against 1.42e-2, ATM Delta and KΓ, dense-strike Delta). Training improved the money and degraded everywhere else.
 - **a030 is the only arm whose training beats its base on headline price** (5.0e-3 against 1.2e-2; 72% of rows), and also at the money, but its KΓ is worse than its base (0.539 against 0.139). **a010**'s training helps ATM (price, Delta, KΓ) and hurts headline price, Delta and KΓ.
@@ -232,6 +233,8 @@ Reading, in the order the numbers force:
 (1.01, 26×), `a010` mostly (0.95, 12×, loss still the highest and falling). The signed head alone does not (ctl ≈ eq10 at the money), so the mechanism is the one B03 identified. Near-strike Delta improves by the same
 amount. But the bare-base control shows that the *base* does much of this (bs base: time value 0.128, ATM price MAE 1.4e-2), and that training makes bs **worse than its own base** off the money (headline price, Delta, KΓ). The costs relative
 to Eq. 10 (KΓ 1.12× bs, 1.99× a030, 2.81× a010; low-variance price 1.35–3.3×; a wing floor of 5e-3 to 1e-2, max up to 0.1; negative prices and lower-bound breaches) come from the signed head, and ctl shows them without any smooth base.
+
+*2026-12-22: the comparisons with the bare base above are at 500 iterations; full-length bs is in [C01](v2b_production_2026-12.md).*
 
 **Which arm to carry to a full-length CUDA run, if any (a recommendation, not a decision):** `bs` (V2-B) remains the best candidate: best or equal on price, Delta and ATM KΓ among the trained arms, fastest-falling loss at 500, fewest short-τ bound breaches among
 the new bases, no free parameter. But it should not be run as is and judged on ATM alone. **A full-length bs run should be required to beat the bare BS base off the money** (headline price below 3.25e-3,
