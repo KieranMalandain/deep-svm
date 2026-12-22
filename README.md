@@ -1,27 +1,42 @@
 # DeepSVM
 
-Can a physics-informed neural operator price a European call under Heston
-and recover its Delta and Gamma near the strike? The original DeepSVM paper
-showed similar-looking price curves alongside visibly different sensitivities.
-This project rebuilds that experiment from the surviving paper and figures.
+Can a physics-informed neural operator price a European call under Heston and get its Delta and Gamma
+right near the strike? This repository rebuilds [DeepSVM](https://arxiv.org/abs/2512.07162), whose
+figures show close-looking price curves beside visibly wrong sensitivities, from the paper and its
+figures. The original code and weights are lost.
 
-**Phase A · Build the reference and evaluation package.** The repository
-can price European calls and evaluate predictions against independently
-qualified reference values. The included nine-case reference command produces
-diagnostics. Gate A training and bulk validation labeling are separate steps.
+**v1.0.0 is that model rebuilt, errors included. Do not use it to price options.**
 
-## Research order
+## What v1.0.0 reproduces
 
-| Stage | What we need to learn |
-| --- | --- |
-| [Phase 0](docs/campaigns/2026-12-phase0/README.md) | Where do independent solvers agree on normalized price, Delta and strike-scaled Gamma? Freeze the cases and record where numerical error remains unresolved. |
-| v1.0.0 · R | Reconstruct the **final paper** with documented assumptions. Check the predicted jump in Delta at the strike. |
-| v1.1 · B | Change only the sampling formula. Compare the same seeds on the same validation points. |
-| v2 | Test smoothing before adding derivative losses. Measure price tradeoffs, cost and synthetic calibration separately. |
+It is **faithful with listed exceptions**, on each of three training seeds and at Figure 3 states we had to infer. It
+has the paper's unit jump in Delta at the strike, its price and Delta curves, and its peak price error within 13%.
+It does not reproduce the original's Gamma next to the strike, its printed Figure 4 residuals, or some of
+its residual maps (Figure 4 was compared on one seed only). Settings the paper leaves out were chosen by us.
+The [fidelity record](docs/findings/v1_fidelity_2026-12-21.md) lists every exception.
 
-The model names above describe research milestones. Package releases follow
-the [changelog](CHANGELOG.md). The December 2025 slides supply secondary
-stress cases. Their training loss is outside the v1.0.0 acceptance criteria.
+![Price, error, Delta and Gamma around the strike for the original DeepSVM, our rebuild and the true values](docs/findings/figures/b11_fig3_zoom.png)
+
+*Black: the original network, digitized. Red: ours. Grey dashes: the Heston reference. Green dots: payoff + c_b,
+one of many wrong functions that the training loss barely penalizes.*
+
+## What is wrong with it
+
+- At the strike it keeps about 9% of the option's time value (0.010 against 0.120, in units of strike).
+- Delta jumps by 1 at the strike. The formula forces this before any training.
+- Gamma is barely better than guessing zero, and worse than that at the money.
+- The cause: the payoff's kink puts a point source into the Heston equation that automatic
+  differentiation never sees, so the loss accepts smooth wrong answers. More optimization did not help.
+- A Black–Scholes formula with integrated variance and **no training** has average errors 8 to 11 times
+  smaller.
+
+## Where the project goes next
+
+v1.y diagnoses these errors one change at a time. v2 changes the network and has to beat the untrained
+formulas. The [roadmap](docs/ROADMAP.md) gives steps and pass criteria; Kieran agreed its
+decisions on 2026-12-21. [Three seeds](docs/findings/seeds_2026-12.md) give the same picture; a
+full-length Black–Scholes-base run is complete and not yet scored. [Project state](docs/PROJECT_STATE.md) has the current status, and the
+[changelog](CHANGELOG.md) says how model versions and tags relate.
 
 ## Run a reference check
 
@@ -40,10 +55,13 @@ limit and strike at expiry. It reports normalized call price, Delta,
 strike-scaled Gamma and a QuantLib price cross-check. No market data, GPU
 or local PDFs are needed. See the [setup](docs/SETUP.md) and [CLI](docs/CLI.md).
 
+Trained weights, validation data and labels are not in git, so a fresh clone cannot reproduce the scores
+above. It can run the tests, this check and the [small training run](docs/CLI.md).
+
 ## Navigate the project
 
-- [Project state](docs/PROJECT_STATE.md) gives the next action.
-  [Specification](docs/SPEC.md) defines units, records and scoring.
+- [Specification](docs/SPEC.md) defines units, records and scoring.
+  [Related work](docs/findings/related_work_2026-12.md) is the literature behind the roadmap.
 - [Archive audit](docs/findings/record_2026-12-18.md) explains what the
   surviving evidence establishes. [Research plan](docs/deepsvm-research-plan.md)
   details the experiments and stopping rules.
@@ -51,5 +69,11 @@ or local PDFs are needed. See the [setup](docs/SETUP.md) and [CLI](docs/CLI.md).
   config/, the importable package in src/deep_svm/, tests/, executable scripts/
   and local data/. The original archive in docs/original-paper/ stays local.
 - Contributors start with [AGENTS.md](AGENTS.md) and the
-  [build guide](docs/REPO_BUILD_GUIDE.md). Branch from epic/phase-a using
-  phase-a/&lt;task-id&gt;-&lt;slug&gt;. Open a PR back to the epic for human review.
+  [build guide](docs/REPO_BUILD_GUIDE.md). Phase B task
+  branches are phase-b/&lt;task-id&gt;-&lt;slug&gt;, cut from epic/phase-b; push and stop, the orchestrator
+  merges into the epic and Kieran merges the epic into main.
+- [GPU runbook](docs/BOUCHET_HPC.md) covers a Colab A100 and Yale Bouchet; the filename is historical.
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE).

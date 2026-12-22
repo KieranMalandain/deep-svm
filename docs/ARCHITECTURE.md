@@ -49,6 +49,11 @@ the update counter. `train/evaluate.py` predicts u, Delta and KΓ with `pde.gree
 `scorecard` against the A02 labels (one validation grid per call) and measures the A1 jump.
 `plotting.py` is the only matplotlib import.
 
+Base functions (B04M). `model.base` replaces Eq. 10's payoff by a base that is exact at tau = 0 and
+smooth for tau > 0 (`payoff_signed`, `smooth_payoff`, `black_scholes`) under a signed head; the
+default `eq10` and its config fingerprint are unchanged (`ModelSettings` leaves default `base` and
+`epsilon` out of the canonical dump). For the smooth bases the two one-sided Delta limits coincide.
+
 Scoring Delta at x = 0 (Q-A03, A06). Eq. 10's Delta jumps by exactly 1 across x = 0 while the
 reference Delta is smooth, and pointwise autodiff at x = 0 returns the model's LEFT limit S(0)
 (`payoff` breaks the tie with `x > 0`), about half a jump below the label whatever the weights.
@@ -71,6 +76,6 @@ exiting 75 so the Slurm script can requeue. `provenance.py` builds one `session`
 process start (commit, dirty flag, `git describe` or the `SOURCE_COMMIT` export-subst file, lock
 and config hashes, CUDA stack, GPU, Slurm ids, determinism flags) and the checkpoint keeps the
 list. `train/checkpoint.diff_checkpoints` judges a pair of checkpoints by section (see
-BOUCHET_HPC.md section 3). `preflight.py` is the Bouchet go/no-go. Out of memory exits 3 with
+BOUCHET_HPC.md section 6). `preflight.py` is the GPU go/no-go for Bouchet or a Colab A100 (`--device cuda`, run off Slurm on Colab; `--device cpu` is the Mac dry run). Out of memory exits 3 with
 `oom.json`; a baseline config refuses a dirty tree. `pde.evaluate_loss` still does the chunked gradient
-accumulation. Slurm usage is in [BOUCHET_HPC.md](BOUCHET_HPC.md).
+accumulation. Slurm usage and the Colab A100 procedure are in [BOUCHET_HPC.md](BOUCHET_HPC.md), the GPU runbook for both.

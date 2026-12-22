@@ -1,0 +1,534 @@
+{
+  "decision": {
+    "chunk_size": 65536,
+    "forecast_B": "00:36:03",
+    "forecast_R": "00:36:03",
+    "forecast_bounds": [
+      "00:36:03",
+      "02:47:32"
+    ],
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "recommended_time": "03:37:48",
+    "required_signal_lead_s": 480,
+    "safe_lbfgs_segment": 250,
+    "self_requeue_needed": false
+  },
+  "device": "cuda",
+  "elapsed_s": 158.14734428600002,
+  "final": "PREFLIGHT GO chunk_size=65536 gpu=\"NVIDIA A100-SXM4-40GB\" forecast_R=00:36:03 forecast_B=00:36:03 recommended_time=03:37:48",
+  "measurements": {
+    "adam_s_per_update": 0.046020393699998864,
+    "checkpoint_write_s": 0.21000241100000494,
+    "chunk": 65536,
+    "closure_timings": [
+      {
+        "chunk": 2048,
+        "note": "",
+        "peak_bytes": 270453248,
+        "seconds": 1.967831867666689
+      },
+      {
+        "chunk": 8192,
+        "note": "",
+        "peak_bytes": 941432320,
+        "seconds": 0.5187128846666459
+      },
+      {
+        "chunk": 32768,
+        "note": "",
+        "peak_bytes": 3718151680,
+        "seconds": 0.32097003366665905
+      },
+      {
+        "chunk": 65536,
+        "note": "",
+        "peak_bytes": 7420444160,
+        "seconds": 0.306249914333326
+      }
+    ],
+    "closures_per_iteration": 1.1,
+    "gemm_tflops": {
+      "fp32": 19.007060037301816,
+      "fp64": 15.232317929916334
+    },
+    "lbfgs_peak_mb": 7130.3173828125,
+    "p7_iterations": 250,
+    "rar_s": 0.044410056000003806,
+    "s_per_closure": 0.3093955037781817
+  },
+  "provenance": {
+    "allow_dirty": false,
+    "config_file": null,
+    "config_file_sha256": null,
+    "config_sha256": "83914376c3c8a69b8d3be6c01f4ee96ac31364e4ccdf99bada4c9781ff0e2197",
+    "cuda_visible_devices": null,
+    "cudnn": 92801,
+    "determinism": {
+      "cublas_workspace_config": ":4096:8",
+      "cudnn_benchmark": false,
+      "cudnn_deterministic": false,
+      "deterministic_algorithms": true,
+      "float32_matmul_precision": "highest",
+      "torch_threads": 4
+    },
+    "device": "cuda",
+    "driver": "580.82.07",
+    "git": {
+      "describe": "v0.3.0rc2",
+      "dirty": false,
+      "sha": "636b8834cb83bedf51c363f25886084fa4986956",
+      "source": "git"
+    },
+    "glibc": "2.39",
+    "gpu": {
+      "capability": "8.0",
+      "index": 0,
+      "memory_bytes": 42405855232,
+      "name": "NVIDIA A100-SXM4-40GB",
+      "sm_count": 108
+    },
+    "host": "59ec663efa47",
+    "mig_mode": "Disabled",
+    "pid": 1602,
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "python": "3.11.18",
+    "slurm": {},
+    "started_unix": 1797884188.8413327,
+    "torch": "2.16.0+cu132",
+    "torch_cuda": "13.2",
+    "uv_lock_sha256": "5f3674f7507bca874fdd9086379b62ed80124ef97d9052f42047610d8c0e598a"
+  },
+  "rows": [
+    {
+      "data": {},
+      "id": "P0",
+      "measured": "2.16.0+cu132",
+      "name": "torch version",
+      "note": "",
+      "status": "PASS",
+      "threshold": "== 2.16.0"
+    },
+    {
+      "data": {},
+      "id": "P0",
+      "measured": "sha 5f3674f7507b",
+      "name": "uv.lock matches the committed lock",
+      "note": "",
+      "status": "PASS",
+      "threshold": "== HEAD:uv.lock 5f3674f7507b"
+    },
+    {
+      "data": {},
+      "id": "P0",
+      "measured": "636b8834cb83 dirty=False",
+      "name": "git tree clean",
+      "note": "",
+      "status": "PASS",
+      "threshold": "dirty == False"
+    },
+    {
+      "data": {},
+      "id": "P0",
+      "measured": "2.39",
+      "name": "glibc >= 2.28",
+      "note": "",
+      "status": "PASS",
+      "threshold": ">= 2.28"
+    },
+    {
+      "data": {},
+      "id": "P0",
+      "measured": "Intel(R) Xeon(R) CPU @ 2.20GHz avx512=True",
+      "name": "CPU",
+      "note": "np.tanh/arctanh may differ by ulp on AVX-512 (review N4); P3 allows 4 ulp",
+      "status": "PASS",
+      "threshold": ""
+    },
+    {
+      "data": {},
+      "id": "P0",
+      "measured": "True",
+      "name": "CUDA available",
+      "note": "",
+      "status": "PASS",
+      "threshold": "True"
+    },
+    {
+      "data": {},
+      "id": "P0",
+      "measured": "13.2",
+      "name": "torch CUDA build",
+      "note": "",
+      "status": "PASS",
+      "threshold": "13.x"
+    },
+    {
+      "data": {},
+      "id": "P0",
+      "measured": "580.82.07",
+      "name": "NVIDIA driver",
+      "note": "",
+      "status": "PASS",
+      "threshold": ">= 580"
+    },
+    {
+      "data": {
+        "gpu": {
+          "capability": "8.0",
+          "index": 0,
+          "memory_bytes": 42405855232,
+          "name": "NVIDIA A100-SXM4-40GB",
+          "sm_count": 108
+        }
+      },
+      "id": "P0",
+      "measured": "NVIDIA A100-SXM4-40GB cc8.0 108 SMs 39.5 GiB MIG=Disabled CUDA_VISIBLE_DEVICES=None",
+      "name": "GPU",
+      "note": "",
+      "status": "PASS",
+      "threshold": ""
+    },
+    {
+      "data": {},
+      "id": "P2",
+      "measured": ":4096:8",
+      "name": "CUBLAS_WORKSPACE_CONFIG set",
+      "note": "",
+      "status": "PASS",
+      "threshold": ":4096:8 or :16:8"
+    },
+    {
+      "data": {},
+      "id": "P1",
+      "measured": "ok",
+      "name": "python fcntl.flock on the run directory",
+      "note": "",
+      "status": "PASS",
+      "threshold": "no error"
+    },
+    {
+      "data": {},
+      "id": "P1",
+      "measured": "exit 0",
+      "name": "shell flock -n on the run directory",
+      "note": "",
+      "status": "PASS",
+      "threshold": "exit 0"
+    },
+    {
+      "data": {},
+      "id": "P1",
+      "measured": "0.22 s, 223 GiB free",
+      "name": "64 MB atomic write (fsync, replace)",
+      "note": "",
+      "status": "PASS",
+      "threshold": "completes, size correct"
+    },
+    {
+      "data": {},
+      "id": "P3",
+      "measured": "3f8a965080703b25",
+      "name": "initial state-dict sha256",
+      "note": "",
+      "status": "PASS",
+      "threshold": "== reference 3f8a965080703b25"
+    },
+    {
+      "data": {},
+      "id": "P3",
+      "measured": "identical",
+      "name": "pool branch, nu, tau columns",
+      "note": "",
+      "status": "PASS",
+      "threshold": "bit-identical"
+    },
+    {
+      "data": {},
+      "id": "P3",
+      "measured": "max 1.0 ulp",
+      "name": "pool x column (head rows)",
+      "note": "full-column hash differs in ['B/interior'] (libm ulp)",
+      "status": "PASS",
+      "threshold": "<= 4 ulp"
+    },
+    {
+      "data": {},
+      "id": "P3",
+      "measured": "identical",
+      "name": "batch-index checksums, steps 1-50",
+      "note": "",
+      "status": "PASS",
+      "threshold": "bit-identical"
+    },
+    {
+      "data": {},
+      "id": "P4",
+      "measured": "max abs 0.00e+00",
+      "name": "operator identity N[1] = -r on GPU",
+      "note": "",
+      "status": "PASS",
+      "threshold": "<= 1e-12"
+    },
+    {
+      "data": {},
+      "id": "P4",
+      "measured": "max abs 2.50e-16",
+      "name": "operator identity N[exp(x)] = 0 on GPU",
+      "note": "",
+      "status": "PASS",
+      "threshold": "<= 1e-12"
+    },
+    {
+      "data": {},
+      "id": "P4",
+      "measured": "max err/tolerance 0.952",
+      "name": "unit Delta jump table on GPU",
+      "note": "row sets seeds 0 and 1",
+      "status": "PASS",
+      "threshold": "<= 1 at every eps"
+    },
+    {
+      "data": {},
+      "id": "P4",
+      "measured": "max rel 0.00e+00",
+      "name": "loss parts at initialisation, GPU vs CPU",
+      "note": "",
+      "status": "PASS",
+      "threshold": "rel <= 1e-12"
+    },
+    {
+      "data": {},
+      "id": "P4",
+      "measured": "max|dg|/max|g| 1.19e-16",
+      "name": "gradient at initialisation, GPU vs CPU",
+      "note": "",
+      "status": "PASS",
+      "threshold": "<= 1e-10"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "bit-identical",
+      "name": "resume from adam_000025",
+      "note": "",
+      "status": "PASS",
+      "threshold": "bit-identical or section rules (resume mode)"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "bit-identical",
+      "name": "resume from rar_before_000050",
+      "note": "",
+      "status": "PASS",
+      "threshold": "bit-identical or section rules (resume mode)"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "bit-identical",
+      "name": "resume from lbfgs_000002",
+      "note": "",
+      "status": "PASS",
+      "threshold": "bit-identical or section rules (resume mode)"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "rel 0.00e+00",
+      "name": "step-1 losses vs Mac reference",
+      "note": "",
+      "status": "PASS",
+      "threshold": "rel <= 1e-12"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "fingerprint rel 2.47e-15",
+      "name": "model at adam_000025 vs Mac reference",
+      "note": "",
+      "status": "PASS",
+      "threshold": "rel <= 1e-9"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "fingerprint rel 1.41e-15",
+      "name": "model at adam_end vs Mac reference",
+      "note": "",
+      "status": "PASS",
+      "threshold": "rel <= 1e-9"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "identical",
+      "name": "RAR selection hash vs Mac reference",
+      "note": "",
+      "status": "PASS",
+      "threshold": "identical"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "model rel 3.13e-11, losses rel 3.47e-11",
+      "name": "final model and losses vs Mac reference",
+      "note": "",
+      "status": "PASS",
+      "threshold": "rel <= 1e-6"
+    },
+    {
+      "data": {},
+      "id": "P5",
+      "measured": "t=1.714579e-07 (ref 1.714482e-07), n_iter=5, func_evals=34",
+      "name": "L-BFGS internals (reported only)",
+      "note": "the strong-Wolfe line search amplifies 1e-16 to 1e-5 in t (review I5)",
+      "status": "PASS",
+      "threshold": "not judged"
+    },
+    {
+      "data": {},
+      "id": "P2",
+      "measured": "no error",
+      "name": "deterministic mode did not raise in P4/P5",
+      "note": "",
+      "status": "PASS",
+      "threshold": "no error"
+    },
+    {
+      "data": {},
+      "id": "P6",
+      "measured": "fp64 15.23 TFLOPS, fp32 19.01 TFLOPS, ratio 1/1.2",
+      "name": "GEMM 8192^2 throughput",
+      "note": "",
+      "status": "PASS",
+      "threshold": "fp64 >= 1/16 of fp32"
+    },
+    {
+      "data": {},
+      "id": "P6",
+      "measured": "1.968 s/closure, peak 0.25 GiB (1% of GPU)",
+      "name": "closure over 208,192 rows, chunk 2048",
+      "note": "",
+      "status": "PASS",
+      "threshold": "informational"
+    },
+    {
+      "data": {},
+      "id": "P6",
+      "measured": "0.519 s/closure, peak 0.88 GiB (2% of GPU)",
+      "name": "closure over 208,192 rows, chunk 8192",
+      "note": "",
+      "status": "PASS",
+      "threshold": "informational"
+    },
+    {
+      "data": {},
+      "id": "P6",
+      "measured": "0.321 s/closure, peak 3.46 GiB (9% of GPU)",
+      "name": "closure over 208,192 rows, chunk 32768",
+      "note": "",
+      "status": "PASS",
+      "threshold": "informational"
+    },
+    {
+      "data": {},
+      "id": "P6",
+      "measured": "0.306 s/closure, peak 6.91 GiB (17% of GPU)",
+      "name": "closure over 208,192 rows, chunk 65536",
+      "note": "",
+      "status": "PASS",
+      "threshold": "informational"
+    },
+    {
+      "data": {},
+      "id": "P6",
+      "measured": "0.0460 s/update",
+      "name": "20 Adam updates after 5 warm-up updates, chunk 65536",
+      "note": "",
+      "status": "PASS",
+      "threshold": "informational"
+    },
+    {
+      "data": {},
+      "id": "P6",
+      "measured": "0.04 s",
+      "name": "one RAR event (50,000 candidates)",
+      "note": "",
+      "status": "PASS",
+      "threshold": "informational"
+    },
+    {
+      "data": {},
+      "id": "P7",
+      "measured": "1.10 closures/iteration, 0.309 s/closure, checkpoint write 0.21 s, peak 6.96 GiB",
+      "name": "250 L-BFGS iterations at chunk 65536",
+      "note": "",
+      "status": "PASS",
+      "threshold": "informational (measured Mac range 1.1-6.2 closures/iteration)"
+    },
+    {
+      "data": {},
+      "id": "P8",
+      "measured": "65536",
+      "name": "chunk size (fastest within 50% of GPU memory, same for R and B)",
+      "note": "",
+      "status": "PASS",
+      "threshold": "peak <= 50% of GPU memory"
+    },
+    {
+      "data": {},
+      "id": "P8",
+      "measured": "00:36:03 at 1.10 closures/it; 00:36:03 at 1.1, 02:47:32 at 6.2",
+      "name": "forecast per run (R and B are identical in cost)",
+      "note": "",
+      "status": "PASS",
+      "threshold": "informational"
+    },
+    {
+      "data": {},
+      "id": "P8",
+      "measured": "03:37:48",
+      "name": "recommended --time (1.3 x upper bound)",
+      "note": "",
+      "status": "PASS",
+      "threshold": ""
+    },
+    {
+      "data": {},
+      "id": "P8",
+      "measured": "85 s measured rate, 480 s at 6.2 closures/it (includes 0.2 s checkpoint write)",
+      "name": "one 250-iteration L-BFGS segment + checkpoint write vs the 600 s signal lead",
+      "note": "",
+      "status": "PASS",
+      "threshold": "<= 600 s"
+    },
+    {
+      "data": {},
+      "id": "P9",
+      "measured": "exit 75",
+      "name": "SIGUSR1 to a running smoke: checkpoint and exit 75",
+      "note": "",
+      "status": "PASS",
+      "threshold": "exit 75"
+    },
+    {
+      "data": {},
+      "id": "P9",
+      "measured": "bit-identical",
+      "name": "resume after the signal stop vs uninterrupted smoke",
+      "note": "",
+      "status": "PASS",
+      "threshold": "bit-identical or section rules"
+    },
+    {
+      "data": {},
+      "id": "P10",
+      "measured": "labels: skipped",
+      "name": "labels",
+      "note": "pass --labels to check them",
+      "status": "SKIP",
+      "threshold": ""
+    }
+  ]
+}

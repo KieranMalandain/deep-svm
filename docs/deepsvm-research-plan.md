@@ -1,5 +1,7 @@
 # DeepSVM research plan
 
+> **2026-12-21.** The [roadmap](ROADMAP.md) sets a revised order and version numbers from Phase C on (`Q-B04`, agreed 2026-12-21). The text below is unchanged, as the record of what was planned.
+
 **From the original Heston experiments to a validated v1.1 baseline and a smoother v2**
 
 **Decision.** Build one shared pricing and evaluation pipeline. Run a limited reconstruction of the paper alongside a corrected baseline, then move to v2 as soon as the baseline is trustworthy. The final paper defines v1.0.0. The presentation is secondary evidence. Its scenarios are useful stress tests and reproducing its training run is optional.

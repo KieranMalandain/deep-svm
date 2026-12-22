@@ -64,9 +64,11 @@ not widen an `except` to make it pass.
 
 ## Git
 
-**Phase A exception approved by Kieran.** For task branches into
-`epic/phase-a`, follow [Phase A protocol §6](docs/campaigns/2026-12-phase-a/04_AGENT_PROTOCOL.md#6-task-integration)
-in place of the per-task PR and human merge rules here and in guide §§13–17.
+**Phase A and B exception approved by Kieran.** For task branches into
+`epic/phase-a` and `epic/phase-b`, follow [Phase A protocol §6](docs/campaigns/2026-12-phase-a/04_AGENT_PROTOCOL.md#6-task-integration)
+in place of the per-task PR and human merge rules here and in guide §§13–17. For Phase B substitute
+`epic/phase-b`, task branches `phase-b/<TASK_ID>-<slug>` and results in
+`docs/campaigns/2026-12-phase-b/results/` (see the [Phase B README](docs/campaigns/2026-12-phase-b/README.md)).
 Execution agents still push and stop. The orchestrator reviews and integrates
 their work. Kieran reviews and merges the epic PR into `main`.
 
@@ -89,6 +91,9 @@ Commit at internal milestones, not once at the end. A commit message says
 A version is a tag `vX.Y.Z` on `main`, where `X.Y.Z` equals `version` in
 `pyproject.toml`, with a `CHANGELOG.md` entry. Results and findings cite the tag
 (or commit) they were produced from.
+
+Pre-release tags (`vX.Y.ZrcN`) may sit on an epic branch as deployment pins (`v0.3.0rc1`, `v0.3.0rc2`);
+Kieran tags those too, and the final `vX.Y.Z` goes on `main`.
 
 **Agents never tag and never push to `main`.** If a change
 needs a version bump, bump `version` in `pyproject.toml`, add a `CHANGELOG.md`

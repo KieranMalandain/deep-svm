@@ -22,5 +22,10 @@ Two rules that save the most time (§11.2):
 2. **Every diagnostic prints the command that produced its numbers**, so a
    result pasted into a findings doc can be reproduced a month later.
 
+The Mac and Colab drivers (`pilot_mac.sh`, `colab_*_notebook.py`, `fetch_colab_runs.sh`) and
+`slurm_train.sh` are operational tools; see [the CLI](../docs/CLI.md) and
+[the GPU runbook](../docs/BOUCHET_HPC.md). The `probe_*.py` scripts from Phase B produce the numbers in
+`docs/findings/`.
+
 `check.py` is the exception to the naming convention: it is the verification
 gate, described in `docs/SETUP.md`, and CI runs exactly it.

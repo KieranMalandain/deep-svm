@@ -144,7 +144,7 @@ STATUS is GREEN with `PROCEED: YES-WITH-CAVEATS`: two items are open by design, 
 
 Proposed `docs/PROJECT_STATE.md` row:
 
-> | Bulk validation labels (A02) | 865,541 keys (headline 413,696, dense strike 446,464, diagnostics 5,381) labeled with Fourier + QuantLib under one uniform rule, reconciled, zero failures, SHA-256 manifest of 213 files. Short-maturity Delta/KΓ and strict-Feller outputs stay unresolved (Q-A01 decided: keep gates). `u` at τ ≤ 0.05 carries P02's confirm-short floor. 898-point PDE audit published in separate `audit_*` columns. Labels are in ignored `data/a02_labels/`. | [Validation labels](findings/validation_labels_2026-12-19.md), [summary](campaigns/2026-12-phase-a/results/A02_summary.json) |
+> | Bulk validation labels (A02) | 865,541 keys (headline 413,696, dense strike 446,464, diagnostics 5,381) labeled with Fourier + QuantLib under one uniform rule, reconciled, zero failures, SHA-256 manifest of 213 files. Short-maturity Delta/KΓ and strict-Feller outputs stay unresolved (Q-A01 decided: keep gates). `u` at τ ≤ 0.05 carries P02's confirm-short floor. 898-point PDE audit published in separate `audit_*` columns. Labels are in ignored `data/a02_labels/`. | [Validation labels](../../../findings/validation_labels_2026-12-19.md), [summary](A02_summary.json) |
 >
 > Open: `Q-A02` (revisit Q-02 floors before Phase D). Phase B scoring should read `data/a02_labels/labels/<grid>/chunk_*.parquet` and check hashes with `run.py label-verify`.
 

@@ -1,8 +1,9 @@
 # DeepSVM research specification
 
-**Status · 19 December 2026.** The paper defines the historical v1.0.0
+**Status · 21 December 2026.** The paper defines the historical v1.0.0
 model. The package implements the numerical records, Fourier and QuantLib
-reference estimates, frozen validation loading and sliced comparisons.
+reference estimates, bulk labels, frozen validation loading, the model and its
+training, and sliced comparisons. [Project state](PROJECT_STATE.md) says what has been run.
 
 ## 1. Purpose and audience
 
@@ -169,11 +170,15 @@ evaluation is handled in Phase D.
 
 ```text
 run.py
-config/{domain,settings,reference,convergence,evaluation}.yaml
+config/            domain, settings, reference, convergence, evaluation,
+                   training_smoke, baseline_*, pilot_*
 src/deep_svm/
   __init__.py  py.typed  config.py  schema.py  transforms.py  pipeline.py
-  reference.py  frozen.py  scorecard.py
-scripts/{README.md,check.py,probe_reference.py,probe_convergence.py,probe_evaluation.py}
+  reference.py  batch.py  adi.py  audit.py  labels.py  labeling.py
+  frozen.py  scorecard.py  model.py  pde.py  sampling.py  plotting.py
+  preflight.py  provenance.py
+  train/{loop,rar,schedule,seeds,checkpoint,evaluate}.py
+scripts/           check.py, probe_*.py and the Mac and Colab drivers
 tests/{fixtures/,conftest.py,test_*.py}
 docs/{campaigns/,findings/,original-paper/ (local only),*.md}
 data/
@@ -181,22 +186,30 @@ data/
 
 [CLI](CLI.md) owns the command table and examples. [Architecture](ARCHITECTURE.md)
 describes the package data flow. The [Phase 0 discovery probe](../scripts/probe_reference.py)
-runs separately with `uv run --locked python scripts/probe_reference.py --replay`.
+wrote the fixture in §4. Its `--replay` mode checks the lockfile hash, so it
+runs only with the lockfile of commit `482c465` and stops with an error on a
+later checkout.
 
 ## 8. Delivery and non-goals
 
-1. [Phase 0](campaigns/2026-12-phase0/README.md) produces runnable discovery
-   probes, reference checks, fixed suites, config and findings. No training.
-2. Complete plan Gate A with physical derivative tests and a restartable
-   training smoke run. Run paired R (paper reconstruction) and B (v1.1)
-   through Gate B. Change only the x warp. Pilot seed 17 before 29 and 43.
-3. Test smooth positive-time bases with a signed-head control before derivative
-   losses. Compare paired errors and cost. Label any supervised track separately.
-4. Lock candidates and price margin before sealed evaluation. Reprice synthetic
-   calibration fits independently. No live trading or market accuracy claims.
+The order of work is set by model version. Step numbers from v1.y on, their pass
+criteria and the v1/v2 boundary are agreed in the [roadmap](ROADMAP.md)
+(`Q-B04`, 2026-12-21). The [research plan](deepsvm-research-plan.md) is the
+record of the earlier plan.
+
+1. Done: [Phase 0](campaigns/2026-12-phase0/README.md) (reference checks and frozen
+   suites) and Gate A (derivative tests and a restartable smoke run).
+2. v1.0.0: the paper model rebuilt with its errors (run R), with run B as the
+   corrected-sampling comparison. Pilot seed 17 before 29 and 43. Gate B of the
+   research plan closes Phase B.
+3. v1.y: diagnose the errors one change at a time.
+4. v2: change the learned map. Lock candidates and the price margin before the
+   sealed evaluation. Reprice synthetic calibration fits independently. No live
+   trading or market accuracy claims.
 
 No exact recovery of missing weights, tuning to printed losses, or requirement
-to reproduce the slide model. The research version names do not create Git tags.
+to reproduce the slide model. The [changelog header](../CHANGELOG.md) says how
+model versions relate to git tags.
 
 ## 9. Tests and open items
 
@@ -211,4 +224,5 @@ differences. Numerical checks and stopping conditions live in the
 | P-02 | Provisional ordinary precision adopted in Q-02. Keep unresolved stress outputs visible. |
 | P-03 | Validation and diagnostics frozen. The production loader verifies public inputs against the freeze. |
 
-See [open decisions](campaigns/2026-12-phase0/QUESTIONS.md) for defaults.
+Open decisions and their defaults: [Phase B](campaigns/2026-12-phase-b/QUESTIONS.md), and `Q-A02` in
+[Phase A](campaigns/2026-12-phase-a/QUESTIONS.md).

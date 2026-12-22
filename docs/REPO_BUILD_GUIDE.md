@@ -1040,6 +1040,10 @@ deployment.
    pushes the tag. Agents never tag.
 3. Tags are never moved or deleted. A mistake is fixed forward with a new patch
    version.
+4. **Pre-releases** (this repo's campaigns). When a deployment needs a fixed, named
+   version before a phase's epic PR merges, a person may tag an epic commit
+   `vX.Y.ZrcN`, with `version = "X.Y.ZrcN"` (PEP 440) set and a changelog entry. The
+   final `vX.Y.Z` still goes on `main` (step 2). Agents never tag.
 
 Tags mark known-good states. A result, a findings doc or a trained model records the
 tag (or the commit) it was produced from, so anyone can reproduce it with
