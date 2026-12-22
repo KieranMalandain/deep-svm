@@ -1,7 +1,7 @@
 STATUS: AMBER
 PROCEED: YES-WITH-CAVEATS
 BLOCKED-ON: NONE
-SUMMARY: Stop physics-only pricing at the diagnosis; storage across forward curves is the only runner-up worth a gate.
+SUMMARY: No new physics-only pricing campaign now; many-asset American options stay open behind a break-even test.
 
 # C03 — Scope the problem after Heston
 
@@ -14,8 +14,9 @@ SUMMARY: Stop physics-only pricing at the diagnosis; storage across forward curv
 ## 1. What was done
 
 Reading and one findings document: [next_problem_2026-12.md](../../../findings/next_problem_2026-12.md). No training,
-no model code, no `src/` change, nothing opened in `sealed_inputs`. Three small scratch calculations were run and not
-committed (section 4). AMBER because some sources were read only in part (section 3).
+no model code, no `src/` change, nothing opened in `sealed_inputs`. Small scratch calculations were run and not
+committed (section 4). AMBER because some sources were read only in part (section 3). Revised after an independent
+review (section 10).
 
 ## 2. Deliverables
 
@@ -23,7 +24,7 @@ committed (section 4). AMBER because some sources were read only in part (sectio
 - [x] For each: who and how often, standard method, prior work, baselines, physics against labels, data and cost,
   what carries over, and a cheapest experiment with a numeric threshold. **Weakest part:** how often. We found volumes for
   exchange options only; for storage and swing the frequency is our assumption
-- [x] Findings at most 1,500 words plus tables
+- [x] Findings at most 1,700 words plus tables (limit raised from 1,500 by the reviewer's round)
 - [x] Source list with how far each was read
 - [x] `scripts/check.py` table pasted
 
@@ -53,8 +54,14 @@ summarized the web version and we did not see the raw text. **No source was read
 | Glau, Wunderlich, [arXiv:2012.06211](https://arxiv.org/abs/2012.06211) | Parametric physics network, European baskets (Table 1) | Page reader |
 | Borsa, Ludkovski, CARLOS, [arXiv:2606.17545](https://arxiv.org/abs/2606.17545) | Stopping-network times (Table 3) | Page reader, first two thirds |
 | Starr, [Waterloo research paper](https://uwaterloo.ca/computational-mathematics/sites/default/files/uploads/documents/research-paper_alex-starr.pdf), 2025 | American BSDE to 100 assets (Tables 4.1, 4.2) | Text, chapter 4 |
+| Sirignano, Spiliopoulos, Deep Galerkin, [arXiv:1708.07469](https://arxiv.org/abs/1708.07469) | Label-free geometric-basket Americans, 3 to 200 dimensions (section 4, Table 1); reduction to one dimension | Page reader, first two thirds |
+| Time Deep Gradient Flow, [arXiv:2507.17606](https://arxiv.org/abs/2507.17606) | Label-free American baskets to five assets (Table 1) | Page reader |
+| Gatta et al., *Eng. Analysis with Boundary Elements* 151 (2023), [record](https://ricerca.sns.it/handle/11384/145923) | Parametric in one dimension only (section 4.3); failed seeds (Table 7, section 5) | Text, sections 4 and 5 |
+| Negyesi, Oosterlee, [arXiv:2502.11706](https://arxiv.org/abs/2502.11706) | BSDE for Bermudan portfolios, to 100 risk factors | Abstract; text searched |
+| Heydari, [Ottawa MSc thesis](https://ruor.uottawa.ca/items/64949572-4ce7-4e2f-9c97-0980d8047e58), 2026 | Reinforcement learning for American options. Not used: the abstract does not say whether it spans parameters | **Abstract only**; file returned an error |
+| Bjerksund, Stensland, Vagstad, *Energy Journal* 32(1), 2011, [record](https://ideas.repec.org/a/sae/enejou/v32y2011i1p203-228.html) | Six factors capture more storage value than one | **Abstract only**; full text unreachable |
 | Yan, Zhu, Li, [arXiv:2610.36921](https://arxiv.org/abs/2610.36921) | Five-dimensional American splitting scheme | **Abstract only** |
-| [Deep-EEP-PINN](https://github.com/KartikeyaGangwar/Deep-EEP-PINN) | Unreviewed 50-asset claim | **Search excerpt only** |
+| [Deep-EEP-PINN](https://github.com/KartikeyaGangwar/Deep-EEP-PINN) | Unreviewed 50-asset claim; parameters listed as fixed per benchmark | Page reader, README only |
 | Gómez Casanova et al., [arXiv:2404.11257](https://arxiv.org/abs/2404.11257) | Bermudan swaptions from noisy labels, curve as four parameters | Page reader |
 | Bayer, Pelizzari, Zhu, [arXiv:2501.06758](https://arxiv.org/abs/2501.06758) | American options under rough volatility | Page reader |
 | Huge, Savine, [arXiv:2005.02347](https://arxiv.org/abs/2005.02347) | One-path labels | Text, sections 1 and 2 |
@@ -91,26 +98,37 @@ factor, 801 × 81 for two. A real contract has costs, volume-dependent rates and
 **Early-exercise premium.** 600-step binomial tree, constant volatility, calls on futures, forward/strike 0.9, 1.0 and 1.1, maturity
 0.25 and 1 year, volatility 30% and 60%. As a share of the European price: 0.05% to 0.48% at a 2% rate, 0.12% to 1.26% at 4.5%.
 
+Repeated with 2,000 steps at a 4.5% rate, for longer maturities (percent of the European price):
+
+| Maturity | Volatility | Forward/strike 1.0 | 1.5 | 2.0 |
+|---|---|---|---|---|
+| 1 year | 15% / 30% / 60% | 1.0 / 1.0 / 1.0 | 4.6 / 2.7 / 1.7 | 4.6 / 4.5 / 2.4 |
+| 3 years | 15% / 30% / 60% | 3.9 / 3.9 / 4.1 | 12.6 / 7.2 / 5.5 | 14.4 / 11.1 / 6.9 |
+| 5 years | 15% / 30% / 60% | 7.5 / 7.7 / 8.2 | 19.9 / 12.4 / 10.4 | 24.8 / 17.5 / 12.3 |
+
 ## 5. The gate
 
 ```text
-307 passed, 3 deselected, 1 warning in 123.19s (0:02:03)
+307 passed, 3 deselected, 1 warning in 91.52s (0:01:31)
+
 ===============================
 PASS  lockfile        0.0s
-PASS  ruff lint       0.6s
+PASS  ruff lint       0.1s
 PASS  ruff format     0.0s
-PASS  pyrefly         1.4s
-PASS  pytest        124.8s
+PASS  pyrefly         0.7s
+PASS  pytest         92.6s
 ===============================
+
 All gates passed.
 ```
 
-Run once with `OMP_NUM_THREADS=2`, after the findings file and before this file was finished. Only Markdown changed.
+Run with `OMP_NUM_THREADS=2` on the revised files. Only Markdown changed.
 
 ## 6. What was ruled out, and by what evidence
 
-- **Futures options with seasonal stochastic volatility.** Average premium under 0.3% in the main empirical paper.
-- **One- and two-factor storage.** Direct solution takes 85 ms and about 3 s per curve on a laptop.
+- **Futures options with seasonal stochastic volatility**, as a first choice. Fourier and a constant-volatility premium are cheap,
+  leaving only the stochastic-volatility part of the premium. That this part is small is untested.
+- **One-factor storage.** Direct solution takes 85 ms per curve on a laptop. Two factors take about 3 s, slow only for large scenario sets.
 - **Equity American options and local-stochastic volatility** as new ground: published with labels in 2025 and 2026.
 - **Bermudan swaptions.** Already learned from one-path labels, to 0.7–2.6 basis points on average (2404.11257).
 - **American options under rough volatility.** The price depends on the whole past path, so there is no small pricing equation
@@ -119,6 +137,8 @@ Run once with `OMP_NUM_THREADS=2`, after the findings file and before this file 
 ## 7. Caveats
 
 - **How often storage is revalued** is unsourced. It affects rank 2. Resolve with an industry source or a user.
+- **Not ruled out:** physics-only training for American options on five or more assets.
+- **Storage factors.** Boogert's slides and Bjerksund et al. point opposite ways; neither was checked in full.
 - **"We found none"** is not proof. It covers: a policy trained across forward curves, a reviewed physics network for many-asset
   American options across parameters, and American spreads with seasonal stochastic volatility. SSRN and paid journals are under-covered.
 - **Not confirmed:** CME's rule on the exercise style of its main WTI option (the rulebook timed out; we cite ICE), full
@@ -129,12 +149,28 @@ Run once with `OMP_NUM_THREADS=2`, after the findings file and before this file 
 
 Replace the "Next problem" bullet in section 5 with:
 
-> **Next problem.** None is adopted. [C03](findings/next_problem_2026-12.md) found no candidate where physics-only training has a
-> shown advantage over solver labels or stopping networks. American options on futures are dropped: early exercise is worth too
-> little. After v1.4, one run compares physics-only with price labels on Heston at equal total time, label generation included.
-> If physics-only is no worse on headline price and KΓ, reopen the question with many-asset American options. Storage across forward
-> curves is a separate, policy-based idea, and starts only if a batched three-factor solver needs more than 1 second per curve.
+> **Next problem.** None is adopted, and no new physics-only pricing campaign starts now. [C03](findings/next_problem_2026-12.md)
+> found no shown advantage for physics-only training, which is absence of evidence. With one or two state variables we do not expect
+> one. With five or more assets and early exercise the question is open, and set aside on cost and strong rivals.
+> After v1.4, and if Kieran agrees, a break-even test on the supervised track finds the cost per solve above which physics-only pays.
+> It uses fresh labels, disjoint from validation, and about 6 units. Reopen many-asset American options only if it favours physics.
+> American options on futures are dropped. Storage across forward curves is a separate, policy-based project, and starts only if a
+> batched three-factor solver needs more than 1 second per curve at 0.1% error.
 
 ## 9. Questions raised
 
-NONE added to `QUESTIONS.md`. The decision for Kieran is whether to accept the stop and the one comparison run.
+NONE added to `QUESTIONS.md`. Two decisions for Kieran: accept this advice, and approve the labelled break-even test.
+
+## 10. Response to the independent review
+
+Each point was checked against its source. All were accepted, with these additions:
+
+- **Untrained formula against trained models.** The integrated-variance base no longer beats every trained model: C01's V2-B wins on
+  headline price and Delta. The untrained **first-order** formula (3.3e-4, 1.6e-3, 0.015) still beats V2-B on all three.
+  C01 is unmerged and under correction, so recheck this line when it lands.
+- **Break-even test.** With an equal split of about 44 minutes, only four values of c\* are possible: about 31, 8, 2 and 0.5 s. So
+  "above 10 s" means N\* = 64, and "below 0.5 s" means N\* = 4,096 or no match. The design also favours physics in two ways, stated
+  in the findings.
+- **Early-exercise premium.** Our tree gives up to 25% at five years with 15% volatility, above the reviewer's 17%, which matches our 30%
+  volatility case.
+- **Heydari's thesis** could not be opened, so nothing rests on it.
