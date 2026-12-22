@@ -100,7 +100,7 @@ x = 0 time value (τ > 0.05, 3,891 rows): label 0.1198; model R 0.0104, B 0.0106
 
 - **A defect in the Mac evaluation of CUDA checkpoints:** the checkpoints load unchanged; regeneration is exact for scorecards and decoded plots, also from a clean clone; 138 recomputed-row comparisons agree with the scorecards to 8.9e-16 (30 against B03's pilot scorecards); and the Adam-phase end state agrees with the pilot's at the metric level (A1 `max |J−1|` at `adam_end` 5.2603e-4 in both for B; ATM price MAE 0.0930 and 0.0928; negative-Gamma 0.542 and 0.452). Not a bit-equality claim. (The A1 ratio 0.952 is by construction and is not used.)
 - **Undertraining as the cause of the ATM shortfall:** loss 3.7 to 5.3 times lower, distance to c_b 2.3 to 2.4 times smaller, shortfall unchanged.
-- **A warp effect on seed 17:** none detectable (B/R MAE 0.987 to 1.042 over all slices and both stages), and none expected under Eq. 10 since both warps are pinned to the same zero-loss c_b. This is about this evidence, not the warps in general.
+- **A warp effect on seed 17:** none detectable (B/R MAE 0.987 to 1.042 over all slices and both stages), and none expected under Eq. 10 since both warps are pinned to the same zero-loss c_b. (Qualifier, 2026-12-21: c_b is not a unique minimiser; that both runs sit near it is measured. See B12.) This is about this evidence, not the warps in general.
 - **The L-BFGS length as the reason for the v097 overshoot:** not ruled in or out (one pilot, one production run).
 - **The R/B negative-Gamma difference as a model difference:** ruled out; it is a sign count on noise at |x| > 1.
 
