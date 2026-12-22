@@ -8,7 +8,8 @@ This project rebuilds that experiment from the surviving paper and figures.
 **Phase B · Controlled R vs B baseline comparison (in progress).** Gate A is cleared (`v0.2.0`):
 the repository prices European calls, holds independently qualified validation labels, and trains
 and scores the Eq. 10 model. Phase B trains the R and B baselines. Production runs on a Colab A100
-from a pinned pre-release tag (`v0.3.0rc2` gave a clean preflight GO), while pilots run on the Mac.
+from a pinned pre-release tag. The seed-17 runs are scored: v1.0.0 keeps only about 9% of the option's
+time value at the strike, because its loss cannot see the payoff's kink. More seeds are running.
 See the [project state](docs/PROJECT_STATE.md) and the [Phase B plan](docs/campaigns/2026-12-phase-b/README.md).
 The included nine-case reference command still works with no GPU or data.
 
@@ -18,8 +19,10 @@ The included nine-case reference command still works with no GPU or data.
 | --- | --- |
 | [Phase 0](docs/campaigns/2026-12-phase0/README.md) | Where do independent solvers agree on normalized price, Delta and strike-scaled Gamma? Freeze the cases and record where numerical error remains unresolved. |
 | v1.0.0 · R | Reconstruct the **final paper** with documented assumptions. Check the predicted jump in Delta at the strike. |
-| v1.1 · B | Change only the sampling formula. Compare the same seeds on the same validation points. |
-| v2 | Test smoothing before adding derivative losses. Measure price tradeoffs, cost and synthetic calibration separately. |
+| v1.y | Diagnose the errors one change at a time: sampling (v1.1 · B), then the fixed base function, loss and optimizer. |
+| v2 | Change the architecture. It must also beat an untrained closed-form base. |
+
+The [roadmap](docs/ROADMAP.md) gives the proposed steps, pass criteria and open decisions.
 
 The model names above describe research milestones. Package releases follow
 the [changelog](CHANGELOG.md). The December 2025 slides supply secondary
@@ -45,6 +48,8 @@ or local PDFs are needed. See the [setup](docs/SETUP.md) and [CLI](docs/CLI.md).
 ## Navigate the project
 
 - [Project state](docs/PROJECT_STATE.md) gives the next action.
+  [Roadmap](docs/ROADMAP.md) gives the path to v2.0.0, and
+  [related work](docs/findings/related_work_2026-12.md) the literature behind it.
   [Specification](docs/SPEC.md) defines units, records and scoring.
 - [Archive audit](docs/findings/record_2026-12-18.md) explains what the
   surviving evidence establishes. [Research plan](docs/deepsvm-research-plan.md)
