@@ -12,18 +12,18 @@ dependencies = [
     # it currently arrives via another package's extra. See §3.2 — this rule
     # breaks entry points in practice, not in theory.
     "matplotlib>=3.10",  # A03 diagnostics and later training-curve/warp figures (plan A6, A4)
-    "numpy==2.4.3",  # P02 Fourier grid and binary64 sums
+    "numpy==2.4.6",  # P02 Fourier grid and binary64 sums
     "polars>=1.9",   # canonical frames
     "pydantic>=2.8", # config validation at the boundary (§5.2)
     "pyyaml>=6.0",   # config/*.yaml loading
     "quantlib==1.44.1", # P02 independently implemented analytic Heston engine
     "scipy==1.17.1",    # P02 independent PDE sparse solves and interpolation
     "torch==2.16.0",    # A03 DeepONet and autodiff PDE operator. Exact pin: float64 second
-                        #   derivatives and checkpoints must replay across laptop and Bouchet.
-                        #   macOS arm64 gets the CPU/MPS wheel; Linux x86_64 gets the PyPI
-                        #   wheel that pulls the CUDA 13 nvidia-* runtime wheels (needs a
-                        #   driver >= 580 on Bouchet), so ONE uv.lock serves both laptop,
-                        #   HPC and CI with no extra index.
+    #   derivatives and checkpoints must replay across laptop and Bouchet.
+    #   macOS arm64 gets the CPU/MPS wheel; Linux x86_64 gets the PyPI
+    #   wheel that pulls the CUDA 13 nvidia-* runtime wheels (needs a
+    #   driver >= 580 on Bouchet), so ONE uv.lock serves both laptop,
+    #   HPC and CI with no extra index.
     "typer>=0.12",   # run.py flag parsing (§6)
 ]
 
