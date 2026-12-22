@@ -12,7 +12,7 @@ reviews and merges tasks into this epic ([Q-C01](QUESTIONS.md)). Kieran merges t
 
 | Task | Deliverable | Status |
 | --- | --- | --- |
-| [C01](tasks/C01.md) | **Score V2-B** (roadmap v1.3, already trained) by rules fixed first | Reviewed; text fixes in progress |
+| [C01](tasks/C01.md) | **Score V2-B** (roadmap v1.3, already trained) by rules fixed first | Merged after Opus review. Passes the seed-17 screen; Gamma only at the last checkpoint |
 | [C02](tasks/C02.md) | **Integrated-variance base** (roadmap v1.4): model option and training config | Merged after Opus review |
 | [C03](tasks/C03.md) | **Scope the problem after Heston**: reading and a recommendation, no training | Reviewed; text fixes in progress |
 | [C04](tasks/C04.md) | **Prepare the next Colab session**: V2-B seed configs, driver settings, tag `v1.4.0rc1` | In progress |

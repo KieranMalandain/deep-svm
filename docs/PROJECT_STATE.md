@@ -7,9 +7,10 @@
 as the **[roadmap](ROADMAP.md)** sets out. Architecture changes (v2.y.z) come after.
 
 1. **V2-B passes the seed-17 screen; seeds 29 and 43 decide** (C01; its KΓ pass holds at the last checkpoint only):
-   train seeds 29 and 43 (about 12 units; their configs do not exist yet).
+   train seeds 29 and 43 (about 14 units; C04 adds their configs).
    [Findings](findings/v2b_production_2026-12.md).
-2. Build the integrated-variance base (C02), then train it on Colab, seed 17 first.
+2. The integrated-variance base is merged (C02). Train it on seed 17 in the same Colab session; C05 holds the rules,
+   fixed before training.
 3. Scope the problem that follows Heston (C03). No training yet.
 
 Gate B closed with the release: Kieran merged PR #8, which proposed freezing run B.

@@ -18,6 +18,10 @@ affected by a MAJOR change and what they must do.
 
 ## Unreleased
 
+- **V2-B scored** (C01, [findings](docs/findings/v2b_production_2026-12.md)). The full-length Black–Scholes-base run (seed 17)
+  has lower headline price and Delta error than its own untrained base and than the untrained integrated-variance
+  base. Its Gamma is 2.5% better than its own base, only at the last checkpoint, and worse than the integrated-variance base. This updates the
+  1.0.0 entry below, which says the run is unscored and that the untrained formula beats every model on all three.
 - **Model option.** C02: `model.base: integrated_variance` (roadmap v1.4) is Black–Scholes at the total variance
   θτ + (ν − θ)(1 − e^{−κτ})/κ, the exact Heston price at zero vol-of-vol, under the same signed τ·(b·t) head as
   `black_scholes`. Its residual holds only the correlation and vol-of-vol terms. The base is published prior art
