@@ -10,11 +10,13 @@ Sources: [findings](findings/), [related work](findings/related_work_2026-12.md)
 
 - v1.0.0 prices at the money wrongly. Its loss cannot see part of the equation.
 - First repair to test: the fixed base function, not the network.
-- A closed formula with **no training** beats every model scored so far (full-length v1.0.0 and v1.1, shortened
-  pilots) on headline price, Delta and KΓ. We propose it as the bar from now on.
+- **V2-B at full length (v1.3) passes its test on seed 17** (scored 22 December). It beats a closed formula with
+  **no training** on price and Delta, not on KΓ. We keep that formula as the bar.
 
-**Still pending, and not assumed below:** the full-length V2-B run, which is complete and not yet scored.
-[Seeds 29 and 43](findings/seeds_2026-12.md) are scored: seed 17 is typical. B12 is done: an independent rebuild's average errors are
+**Next for V2-B:** [its result](findings/v2b_production_2026-12.md) sends seeds 29 and 43 to training. One seed, and
+the KΓ margin over its own base is 2.5%.
+[Seeds 29 and 43 of v1.0.0 and v1.1](findings/seeds_2026-12.md) are scored: seed 17 is typical. B12 is done: an
+independent rebuild's average errors are
 [consistent with](findings/external_trap_check_2026-12-21.md) the explanation in section 1, but do not prove it.
 
 ## 1. v1.0.0: the paper, rebuilt with its errors
@@ -52,24 +54,26 @@ base also contains the source, but leaves one extra mean-reversion term.
 correction gets ever finer in x.
 
 **It is accurate.** MAE on the headline validation grid, all seed 17. R is full length with warp R. The pilots used
-warp B and only 500 of 5,000 L-BFGS iterations; the full-length V2-B run could change its row.
+warp B and only 500 of 5,000 L-BFGS iterations. The full-length V2-B run is one seed, warp B, trained on CUDA.
 
 | Model | Trained? | Price | Delta | KΓ | Price, \|x\| ≤ 0.05 | Delta, \|x\| ≤ 0.05 |
 |---|---|---|---|---|---|---|
 | v1.0.0 (R, full length) | yes | 1.07e-2 | 5.02e-2 | 0.270 | 9.30e-2 | 0.304 |
 | Smoothed payoff ε = 0.3 (pilot) | yes | 5.02e-3 | 3.04e-2 | 0.539 | 3.53e-3 | 1.70e-2 |
-| V2-B, √ν base (pilot) | yes | 4.68e-3 | 2.04e-2 | 0.303 | 1.97e-3 | **1.68e-2** |
+| V2-B, √ν base (pilot) | yes | 4.68e-3 | 2.04e-2 | 0.303 | 1.97e-3 | 1.68e-2 |
+| V2-B, √ν base (full length) | yes | **6.70e-4** | **3.63e-3** | 0.058 | **5.26e-4** | **4.50e-3** |
 | Bare payoff | no | 2.04e-2 | 5.16e-2 | 0.275 | 0.103 | 0.325 |
 | Bare √ν base | no | 3.25e-3 | 1.01e-2 | 0.060 | 1.42e-2 | 2.24e-2 |
-| **Bare integrated-variance base** | no | **1.11e-3** | **4.62e-3** | **0.033** | **1.86e-3** | 2.35e-2 |
+| **Bare integrated-variance base** | no | 1.11e-3 | 4.62e-3 | **0.033** | 1.86e-3 | 2.35e-2 |
 | Same, plus first-order term in σ | no | 3.3e-4 | 1.6e-3 | 0.015 | 1.2e-3 | 1.2e-3 |
 
-The base respects both price bounds and has no negative Gamma on this grid. Trained models still win in
-two places: at-the-money Delta (it has no skew) and, for Eq. 10, deep left-wing price, where both price errors
-are below 1e-6. The last row repairs the skew with one more closed-form term, at a cost (section 4).
+The base respects both price bounds and has no negative Gamma on this grid. Full-length V2-B beats it on four
+columns and loses KΓ. Shorter pilots beat it on at-the-money Delta (it has no skew), and Eq. 10 on deep left-wing
+price, where both price errors are below 1e-6. The last row repairs the skew with one more closed-form term, at a cost (section 4).
 
-**What this implies.** On these averages, no network scored so far adds to the formula; the V2-B run may change
-that. European Heston also has fast, near-exact Fourier pricing, so here it is a **testbed with known answers**. A learned operator must add accuracy beyond the closed forms, or move to models without them. The
+**What this implies.** On these averages one network, full-length V2-B, adds to the formula in price and Delta
+(one seed). It still loses in KΓ and the low-variance slice, to the first-order formula everywhere, and breaks the
+price bounds. European Heston also has fast, near-exact Fourier pricing, so here it is a **testbed with known answers**. A learned operator must add accuracy beyond the closed forms, or move to models without them. The
 base is published ([PIRanNN](https://arxiv.org/abs/2611.19792)): a baseline, not a contribution.
 
 ## 3. v1.y.z: a ladder that changes one thing per step
@@ -96,7 +100,7 @@ v2 changes the learned map: its inputs, output head or internal structure.
 |---|---|---|---|---|
 | **v1.1**, v1.0.0 | The misprinted warp causes the errors | Warp R → B | ATM price MAE 10% lower at all three seeds. **Fail:** 0.2% and 0.1% lower, then 0.1% higher | done |
 | **v1.2**, v1.1 | Softplus causes them | Softplus → signed | Ratio 0.8–1.2. The pilot failed | 6, with D1 |
-| **v1.3**, v1.2 | A smooth base restores the source | Payoff → √ν base | B10's: beat its bare base on headline price, Delta, KΓ; accurate at the money | pending, then 12 |
+| **v1.3**, v1.2 | A smooth base restores the source | Payoff → √ν base | B10's: beat its bare base on headline price, Delta, KΓ; accurate at the money. **Passed at seed 17** | seeds 29, 43: 12 |
 | **v1.4**, v1.3 | A better base leaves an easier problem | √ν → w | Parent: headline price, Delta, KΓ 25% lower. Base: rule above | 6 + 12 (+12 parent) |
 | **v1.5**, v1.4 | Poor optimization spoils the wings | SOAP replaces the L-BFGS phase: same Adam phase, frozen points and wall time | As v1.4 | 6 + 12 (+12 parent) |
 | **v1.6**, best | A derivative loss (V2-D) improves Greeks | Add mean (∂ₓ residual)² | Parent: KΓ 25% lower, price at most 5% worse. Base: rule above | above 6 + 12 |

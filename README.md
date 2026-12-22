@@ -34,8 +34,9 @@ one of many wrong functions that the training loss barely penalizes.*
 
 v1.y diagnoses these errors one change at a time. v2 changes the network and has to beat the untrained
 formulas. The [roadmap](docs/ROADMAP.md) gives steps and pass criteria; Kieran agreed its
-decisions on 2026-12-21. [Three seeds](docs/findings/seeds_2026-12.md) give the same picture; a
-full-length Black–Scholes-base run is complete and not yet scored. [Project state](docs/PROJECT_STATE.md) has the current status, and the
+decisions on 2026-12-21. [Three seeds](docs/findings/seeds_2026-12.md) give the same picture. A
+first repair, a [Black–Scholes base under the network](docs/findings/v2b_production_2026-12.md), prices at the money
+correctly and beats its own base on average (one seed; it still breaks price bounds). [Project state](docs/PROJECT_STATE.md) has the current status, and the
 [changelog](CHANGELOG.md) says how model versions and tags relate.
 
 ## Run a reference check
