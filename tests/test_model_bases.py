@@ -28,7 +28,7 @@ from deep_svm.train.checkpoint import config_fingerprint
 from deep_svm.train.evaluate import delta_one_sided_limits, jump_rows, unit_delta_jump
 
 NEW_BASES = (("payoff_signed", None), ("smooth_payoff", 0.1), ("smooth_payoff", 0.3),
-             ("black_scholes", None))  # fmt: skip
+             ("black_scholes", None), ("integrated_variance", None))  # fmt: skip
 F64 = torch.float64
 
 
@@ -173,7 +173,7 @@ def test_epsilon_validation():
         DeepONetConfig(base="smooth_payoff")
     with pytest.raises(ValueError, match="epsilon > 0"):
         DeepONetConfig(base="smooth_payoff", epsilon=0.0)
-    for base in ("eq10", "payoff_signed", "black_scholes"):
+    for base in ("eq10", "payoff_signed", "black_scholes", "integrated_variance"):
         with pytest.raises(ValueError, match="only for base"):
             DeepONetConfig(base=base, epsilon=0.1)
     with pytest.raises(ValueError, match="unknown base"):
@@ -187,7 +187,9 @@ def test_epsilon_validation():
         ModelSettings(**shape, base="black_scholes", epsilon=0.1)
     with pytest.raises(ValidationError):
         ModelSettings.model_validate({**shape, "base": "bogus"})
-    assert set(BASES) == {"eq10", "payoff_signed", "smooth_payoff", "black_scholes"}
+    assert set(BASES) == {
+        "eq10", "payoff_signed", "smooth_payoff", "black_scholes", "integrated_variance",
+    }  # fmt: skip
 
 
 def test_eq10_is_unchanged_by_the_option():

@@ -50,8 +50,8 @@ the update counter. `train/evaluate.py` predicts u, Delta and KΓ with `pde.gree
 `plotting.py` is the only matplotlib import.
 
 Base functions (B04M). `model.base` replaces Eq. 10's payoff by a base that is exact at tau = 0 and
-smooth for tau > 0 (`payoff_signed`, `smooth_payoff`, `black_scholes`) under a signed head; the
-default `eq10` and its config fingerprint are unchanged (`ModelSettings` leaves default `base` and
+smooth for tau > 0 (`payoff_signed`, `smooth_payoff`, `black_scholes` and, since C02,
+`integrated_variance`) under a signed head; the default `eq10` and its config fingerprint are unchanged (`ModelSettings` leaves default `base` and
 `epsilon` out of the canonical dump). For the smooth bases the two one-sided Delta limits coincide.
 
 Scoring Delta at x = 0 (Q-A03, A06). Eq. 10's Delta jumps by exactly 1 across x = 0 while the
