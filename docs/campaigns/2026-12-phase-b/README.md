@@ -15,7 +15,7 @@ results in `../2026-12-phase-a/results/`.
 still unreachable (Yale VPN re-verification) and its NVIDIA driver is unknown (torch 2.16.0
 needs ≥ 580), so it stays a documented option, not the plan. The first CUDA session
 (B06C, driver 580.82, torch 2.16.0+cu132) ended in a clean `PREFLIGHT GO` from `v0.3.0rc2`. One
-full run (R or B) is about 36 min and about 5.7 compute units at 1.10 closures per
+full run (R or B) takes about 37 min and about 6 compute units (measured in B05) at 1.10 closures per
 L-BFGS iteration (budget 6–7). Kieran's balance refills by 200 a month, up to 600. The `colab`
 CLI cannot allocate an A100 (google-colab-cli issues #292, #282, #273) and H100 has no
 entitlement, so runs go through a browser notebook that Kieran pastes
@@ -43,7 +43,7 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B01](tasks/B01.md) | **Mac CPU pilot setup** · pilot R/B configs (full Phase B recipe, L-BFGS cut to 500 iterations) and a detached Mac launch script | Merged (`fe2638c`) |
 | [B02](tasks/B02.md) | **Stress PDE and Fig. 3** · Phase A's optional A05, run on this epic | Merged (`a0f158d`) |
 | [B03](tasks/B03.md) | **Mac pilot evaluation** · scorecards, A1 on trained weights, dense-strike Delta, paired R vs B, measured L-BFGS cost | Merged (`518cd78`) |
-| [B04M](tasks/B04M.md) | **V2 base functions (Mac PILOT)** · `model.base` option (control, V2-A ε 0.1/0.3, V2-B) and launcher; Q-B02 | Merged (`297b0ee`). Four pilots launched 2026-12-21 11:47 to `~/deep-svm-runs/b04m_pilot/` and still running |
+| [B04M](tasks/B04M.md) | **V2 base functions (Mac PILOT)** · `model.base` option (control, V2-A ε 0.1/0.3, V2-B) and launcher; Q-B02 | Merged (`297b0ee`). Pilots finished; scored in B05M |
 | [B06C](tasks/B06C.md) | **First CUDA session (Colab A100)** · preflight, driver and torch check, float64 timing at several chunk sizes | Merged (`44a8af8`). rc1 gave NO-GO from a deliberate VM patch and found two bugs |
 | [B07](tasks/B07.md) | **Fix the two bugs the first CUDA session found** · P0 GPU row `TypeError`, inherited `MPLBACKEND` import failure | Merged (`7712bcc`); `v0.3.0rc2` gives a clean `PREFLIGHT GO` on a Colab A100 (`72ae062`) |
 | [B08](tasks/B08.md) | **Docs and repo-state sync** before Colab production | Merged (`2d82946`) |
@@ -51,9 +51,9 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B10](tasks/B10.md) | **Full-length V2-B config** (Q-B03 answered: add one run) and the driver's uv-path fix | Merged (`0610be3`); first tag with it: `v0.3.0rc4` |
 | [B05](tasks/B05.md) | **Seed 17, R and B, on Colab** (`v0.3.0rc3`), then evaluation on the Mac | Merged (`9810b98`) after Opus review. R ≈ B (expected: both pinned to c_b); ATM shortfall unchanged at full length |
 | [B05M](tasks/B05M.md) | **V2 pilot evaluation (Q-B02 test)** · five-arm comparison (Eq. 10 B, ctl, V2-A ε 0.10/0.30, V2-B) by τ band and ν, bounds, Delta near the strike | Merged (`b5c91b3`) after Opus review; raised Q-B03 |
-| [B11](tasks/B11.md) | **v1.0.0 fidelity check** · original Fig. 2–4 network curves against our R, with criteria fixed in advance | Running |
-| [B12](tasks/B12.md) | **External check of the c_b trap** · predict the errors an independent group measured on their DeepSVM rebuild | Ready |
-| [B13](tasks/B13.md) | **Related work and roadmap** · v1.0.0 → v1.y.z diagnosis → v2.0.0, with the integrated-variance base scored untrained | Running |
+| [B11](tasks/B11.md) | **v1.0.0 fidelity check** · original Fig. 2–4 network curves against our R, with criteria fixed in advance | In review |
+| [B12](tasks/B12.md) | **External check of the c_b trap** · predict the errors an independent group measured on their DeepSVM rebuild | In review (wording fixes) |
+| [B13](tasks/B13.md) | **Related work and roadmap** · v1.0.0 → v1.y.z diagnosis → v2.0.0, with the integrated-variance base scored untrained | Merged (`f484245`). [Roadmap](../../ROADMAP.md) |
 | Then | **Seeds 29 and 43** (`config/baseline_{r,b}_s{29,43}.yaml`, from `v0.3.0rc4`), evaluated with the B05 per-seed template, then Gate B | Training on Colab |
 
 The earlier B04 (Bouchet bring-up) and B05+ (Bouchet production) rows are replaced by the Colab
