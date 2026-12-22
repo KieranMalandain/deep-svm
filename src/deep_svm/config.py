@@ -179,7 +179,9 @@ class ModelSettings(SettingsModel):
     width: int = Field(ge=1)
     p: int = Field(ge=1)
     depth: int = Field(ge=1)
-    base: Literal["eq10", "payoff_signed", "smooth_payoff", "black_scholes"] = "eq10"
+    base: Literal[
+        "eq10", "payoff_signed", "smooth_payoff", "black_scholes", "integrated_variance"
+    ] = "eq10"
     epsilon: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
     @model_validator(mode="after")

@@ -23,6 +23,9 @@ unchanged bit for bit. The other bases replace the kinked payoff by a function t
 tau > 0 and make the head signed, u = base + tau * (b . t), so the strike source (nu/2) delta(x)
 shows up in the pointwise residual instead of hiding in a kink
 (docs/findings/mac_pilot_2026-12-20.md section 8). Every base returns the exact payoff at tau = 0.
+C02 adds ``integrated_variance``, the exact Heston price at zero vol-of-vol. ``black_scholes`` holds
+the variance at nu, which leaves a mean-reversion term in the residual; this base leaves only the
+two sigma terms.
 
 The default dtype is float64 because the derivative gates compare second
 derivatives against analytic identities to ~1e-12. Training precision is a
@@ -46,7 +49,7 @@ TRUNK_LOW = tuple(PAPER_BOUNDS[n][0] for n in TRUNK_NAMES)
 TRUNK_HIGH = tuple(PAPER_BOUNDS[n][1] for n in TRUNK_NAMES)
 
 
-BASES = ("eq10", "payoff_signed", "smooth_payoff", "black_scholes")
+BASES = ("eq10", "payoff_signed", "smooth_payoff", "black_scholes", "integrated_variance")
 # Bases whose u has the payoff's kink at x = 0 for every tau > 0 (Delta has a unit jump there).
 KINKED_BASES = ("eq10", "payoff_signed")
 
@@ -176,8 +179,11 @@ class DeepONet(nn.Module):
         r = branch[..., 4]
         if self.config.base == "smooth_payoff":
             smooth = _smooth_payoff(x, safe_tau, r, self.config.epsilon or 0.0)
-        else:
+        elif self.config.base == "black_scholes":
             smooth = _black_scholes(x, trunk[..., 1], safe_tau, r)
+        else:
+            w = _integrated_variance(trunk[..., 1], safe_tau, branch[..., 0], branch[..., 1])
+            smooth = _black_scholes_total_variance(x, w, r * safe_tau)
         return torch.where(positive, smooth, payoff(x))
 
     def correction(self, branch: torch.Tensor, trunk: torch.Tensor) -> torch.Tensor:
@@ -226,3 +232,30 @@ def _black_scholes(
     d1 = (x + (r + nu / 2) * tau) / s
     d2 = d1 - s
     return torch.exp(x) * torch.special.ndtr(d1) - torch.exp(-r * tau) * torch.special.ndtr(d2)
+
+
+def _integrated_variance(
+    nu: torch.Tensor, tau: torch.Tensor, kappa: torch.Tensor, theta: torch.Tensor
+) -> torch.Tensor:
+    """w = int_0^tau E[nu_s] ds = theta tau + (nu - theta) (1 - exp(-kappa tau)) / kappa.
+
+    Needs kappa > 0 (the paper box has kappa >= 0.5). ``expm1`` because 1 - exp(-kappa tau) loses
+    every digit as kappa tau -> 0. w is an average of nu and theta times tau, so
+    w >= min(nu, theta) tau > 0 and its square root and reciprocal are safe wherever tau > 0.
+    """
+    return theta * tau - (nu - theta) * torch.expm1(-kappa * tau) / kappa
+
+
+def _black_scholes_total_variance(
+    x: torch.Tensor, w: torch.Tensor, rate_time: torch.Tensor
+) -> torch.Tensor:
+    """C_BS(S = exp(x), K = 1) at total variance w > 0 and discount exp(-rate_time).
+
+    The same formula as ``_black_scholes`` with w for nu tau. That function is NOT rewritten to
+    call this one: grouping d1 as x + r tau + w / 2 instead of x + (r + nu / 2) tau changes the last
+    bits, and V2-B checkpoints must keep evaluating and resuming bit for bit.
+    """
+    s = torch.sqrt(w)
+    d1 = (x + rate_time + w / 2) / s
+    d2 = d1 - s
+    return torch.exp(x) * torch.special.ndtr(d1) - torch.exp(-rate_time) * torch.special.ndtr(d2)
