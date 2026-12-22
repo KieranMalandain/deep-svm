@@ -35,7 +35,8 @@ empirical).
    tracks c_b to 3.1e-4 against 4.0e-2 from the label). Full-length L-BFGS refines the wrong solution: it does not change
    the shortfall. That is the structural reading B03 gave, and the one B05M's smooth bases tested.
 4. **No R-versus-B difference is detectable on seed 17, and none is expected under Eq. 10:** both warps are pinned to the
-   same zero-loss c_b, so the loss, not the warp, sets the answer. B/R MAE ratio over every scored slice, output, grid and
+   same zero-loss c_b, so the loss, not the warp, sets the answer. (Qualifier, 2026-12-21: c_b is not a unique minimiser;
+   that both runs sit near it is measured, not implied by the loss. See [B12](external_trap_check_2026-12-21.md).) B/R MAE ratio over every scored slice, output, grid and
    stage spans 0.987 to 1.042 (1.042 is `adam_end` low-variance price; 0.987 `adam_end` high-variance KΓ); at `final` it spans
    0.996 to 1.007; the maxima span 0.984 to 1.011. On the 99-point B02 audit set: price 1.006, Delta 1.002, KΓ 1.000; on the
    802 accepted slide-8 rows: price 0.998, Delta 0.996, KΓ 0.998.
@@ -424,7 +425,7 @@ under two-run load), so the A100 is about 41 times faster per run; that Mac figu
 **Structural** (a property of the loss or the model as formulated; replicated on both warps and at 500 and 5,000 iterations; items 1 to 5 now rest on direct tests, section 5 and 8):
 
 1. **The ATM time-value shortfall (the c_b trap).** The model has 8.7% of the label's time value at x = 0 and sits within about 2.5% of c_b (mean |model − c_b| 2.4e-4 to 2.8e-4 against c_b's 0.0106) after 5,000 L-BFGS iterations; the pilot's 500 gave the same shortfall.
-   The pointwise residual cannot see the δ(x) source (B03 §8), so c_b is a zero-loss solution. Tests: against the r·τ/2 null proxy (c_b beats it 2.3 times at `final`) and by partial correlation given r·τ (0.94 to 0.95 at `final`); the distance to c_b shrank, the distance to the label did not. Also B05M's pilot, where a smooth
+   The pointwise residual cannot see the δ(x) source (B03 §8), so c_b is a zero-loss solution. (Qualifier, 2026-12-21: one of many, not the unique minimiser, and only C¹ at the strike; the measured distance to it stands. See [B12](external_trap_check_2026-12-21.md).) Tests: against the r·τ/2 null proxy (c_b beats it 2.3 times at `final`) and by partial correlation given r·τ (0.94 to 0.95 at `final`); the distance to c_b shrank, the distance to the label did not. Also B05M's pilot, where a smooth
    base closes the shortfall. Honest limit: at `adam_end` the proxy is as close as c_b, so "L-BFGS moved the model toward c_b" holds for `final`, not as a description of `adam_end`.
 2. **The model is payoff + c_b off x = 0 too.** 280 sampled rows across 7 x bands: mean |R − c_b| 3.1e-4 (corr 0.9996), |B − c_b| 3.2e-4, against |model − label| 4.0e-2.
 3. **The forced Delta jump at x = 0 and the Delta band around it.** The A1 jump (J − 1 grows with eps and with the smooth slope; the 0.952 ratio is by construction) and the ±1e-7 errors 0.55 and 0.45 summing to 1.000 are the structural jump. The band (e ≥ 0.05 at every point with x ≠ 0 of |x| ≤ 0.05, decaying on the scale √(ντ); at x = 0 itself

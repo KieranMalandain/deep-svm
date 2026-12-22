@@ -1,7 +1,7 @@
 STATUS: GREEN
 PROCEED: YES
 BLOCKED-ON: NONE
-SUMMARY: Supported: payoff + c_b matches external DeepSVM price and Delta MAE within 1.2%; aggregate evidence only.
+SUMMARY: Supported: four average errors are consistent with payoff + c_b; other smooth ramps also pass price and Delta.
 
 <!--
 The four lines above are MACHINE-READ by the next agent. Keep them as the first
@@ -22,7 +22,7 @@ Everything below is for humans.
 
 `scripts/probe_external_trap.py` scores payoff + c_b and the bare payoff on the external domain against
 `reference.fourier`. Findings: [external_trap_check_2026-12-21.md](../../../findings/external_trap_check_2026-12-21.md).
-Evidence: `B12_evidence.json` (13 KB). One `PROJECT_STATE.md` line. No `src/`, config, lock, label or tag change;
+Evidence: `B12_evidence.json` (19 KB). One `PROJECT_STATE.md` line. After review, dated qualifiers in three earlier documents. No `src/`, config, lock, label or tag change;
 `sealed_inputs` was not opened; nothing was trained or loaded.
 
 ## 2. Deliverables
@@ -70,11 +70,14 @@ byte-identical evidence file.
 
 ## 6. Caveats
 
-- Only four aggregate MAEs are compared; their predictions are not available, and their panel is not ours.
-- Delta discriminates weakly: the bare payoff is 1.119 times Table 18, just outside the limit.
-- The K*Gamma gap is about 4 panel standard deviations: close, not identical.
-- The trap misses their x-boundary terms by 1.5e-3 and 1.1e-2 on average, so it is not exactly their loss minimiser.
-- Cause is not isolated; a smooth-base retrain on their domain would test it.
+- **Headline:** the four average errors are within about 3% of those of payoff + c_b, which is consistent with that
+  network having learned a smooth correction that omits the strike time value, but does not show that it learned c_b
+  itself or that the missing source is the cause.
+- c_b is not a unique near-zero-loss solution, and it is only C1 at the strike.
+- Price and Delta identify a class of smooth ramps; several other wrong functions pass (post hoc table in the findings).
+- The four gaps taken together (chi-square 20.0 on 4 degrees of freedom; 10.0 on 2 for price and u_nu) suggest a small
+  real departure from c_b.
+- Their boundary condition is unspecified; the trap is not exactly zero loss under either form tried.
 
 ## 7. Observations
 
@@ -98,3 +101,22 @@ docs/campaigns/2026-12-phase-b/results/B12_result.md
 docs/findings/external_trap_check_2026-12-21.md
 scripts/probe_external_trap.py
 ```
+
+## Review
+
+Opus review: **APPROVE-WITH-FIXES**; the MAEs, the c_b derivation and pointwise values were reproduced by the reviewer and
+"Supported" stands. Verdict and criteria are unchanged; `comparison` and `slices` in the evidence are identical to before.
+
+| item | resolution |
+| --- | --- |
+| 1 uniqueness | Corrected in the script docstring, findings and caveats. The reviewer's nu-edge examples are cited as theirs. |
+| 2 discriminating power | Post hoc table computed by the script and stored as `post_hoc_alternatives`. |
+| 3 boundary condition | Stated as unspecified in E.6; both forms reported (`checks.boundary`). |
+| 4 joint gaps | `joint_gap` in the evidence; findings say a small real departure is suggested. |
+| 5 wording | `PROJECT_STATE.md` line and SUMMARY narrowed. |
+| 6 earlier documents | Dated qualifiers in B03 findings section 8, B05 findings (two places) and `B05_result.md`. |
+
+Where this differs from the review: (a) the constant-nu Black-Scholes ramp depends on nu, so its u_nu error is 1.96
+times Table 18 (the reviewer's script set that derivative to zero); (b) the N(x/w) ramp with w = 0.1 fails on Delta, so
+not every width passes; (c) c_b and the ramps are not without strike time value: c_b holds about 22% of it at
+|x| <= 0.05.

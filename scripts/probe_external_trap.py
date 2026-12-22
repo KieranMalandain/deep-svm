@@ -2,9 +2,13 @@
 
 Lara Rangel and Vazquez Mendoza (arXiv 2610.19254v1, Appendix E.6, Table 18) reimplemented DeepSVM
 on a wider domain and report price, Delta, K*Gamma and u_nu MAE against a Heston oracle. Our B03 and
-B05 reading is that the Eq. 10 loss omits the payoff's strike source, so its zero-loss solution is
-u = payoff + c_b with c_b = r int_0^tau (u_x - u) ds on the true solution. This script scores that
-function (and the bare payoff) on their domain. The domain, metric and criteria are fixed by
+B05 reading is that the Eq. 10 loss omits the payoff's strike source. u = payoff + c_b, with
+c_b = r int_0^tau (u_x - u) ds on the true solution, is then the full-space solution of the
+pointwise-residual problem. On a finite domain with no condition at the nu edges it is one of many
+near-zero-loss solutions, not the only one, and being only C1 at the strike it can be approached by
+a smooth network but not attained. This script scores that function (and the bare payoff) on their
+domain, and, post hoc after review, other wrong functions that show how much the match can tell
+apart. The domain, metric and criteria are fixed by
 docs/campaigns/2026-12-phase-b/tasks/B12.md and are constants below. Nothing here trains, and
 ``sealed_inputs`` is never opened.
 
@@ -35,7 +39,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import torch
 
+from deep_svm.pde import boundary_target
 from deep_svm.reference import FourierSettings, Point, fourier, quantlib_price
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -303,18 +309,33 @@ def _pde_row(row: np.ndarray) -> dict[str, float]:
     }
 
 
+def _dirichlet_right(p: dict[str, float]) -> float:
+    """This repo's x = +2 target (``deep_svm.pde.boundary_target``)."""
+    branch = torch.tensor([[0.0, 0.0, 0.0, 0.0, p["r"]]], dtype=torch.float64)
+    trunk = torch.tensor([[2.0, p["nu"], p["tau"]]], dtype=torch.float64)
+    return float(boundary_target(branch, trunk)[0])
+
+
 def _boundary_row(row: np.ndarray) -> list[float]:
-    """The paper's x boundary conditions (u = 0 at -2, u_x = e^2 at +2) for trap and truth."""
+    """Misses of trap and truth at x = -2 and +2, under two candidate boundary conditions.
+
+    E.6 of the paper states none for its DeepSVM. The two candidates are the paper's controlled
+    benchmark (u = 0 at -2, u_x = e^2 at +2) and this repo's Dirichlet form.
+    """
     p = _params(row)
     left, right = {**p, "x": -2.0}, {**p, "x": 2.0}
     lo = fourier(_point(left))
     hi = fourier(_point(right))
     assert hi.delta is not None
+    c_left, c_right = c_b(left), c_b(right)
+    target = _dirichlet_right(p)
     return [
-        abs(c_b(left)[0]),
-        abs(c_b(right)[1]),
+        abs(c_left[0]),
+        abs(c_right[1]),
+        abs(math.expm1(2.0) + c_right[0] - target),
         abs(lo.u),
         abs(math.exp(2.0) * (hi.delta - 1.0)),
+        abs(hi.u - target),
     ]
 
 
@@ -383,12 +404,17 @@ def cmd_checks(pool: Any) -> None:
     out["pde"] = pool.map(_pde_row, picks, chunksize=1)
     print("pde checked", flush=True)
     bnd = np.array(pool.map(_boundary_row, list(rows[:1000]), chunksize=10))
+    names = (
+        "trap_u_at_xmin",
+        "trap_ux_minus_e2_at_xmax",
+        "trap_u_dirichlet_at_xmax",
+        "truth_u_at_xmin",
+        "truth_ux_minus_e2_at_xmax",
+        "truth_u_dirichlet_at_xmax",
+    )
     out["boundary"] = {
         "points": len(bnd),
-        "trap_abs_u_at_xmin_mean": float(bnd[:, 0].mean()),
-        "trap_abs_ux_minus_e2_at_xmax_mean": float(bnd[:, 1].mean()),
-        "truth_abs_u_at_xmin_mean": float(bnd[:, 2].mean()),
-        "truth_abs_ux_minus_e2_at_xmax_mean": float(bnd[:, 3].mean()),
+        **{f"{k}_mean_abs": float(bnd[:, i].mean()) for i, k in enumerate(names)},
     }
     RAW.mkdir(parents=True, exist_ok=True)
     (RAW / "checks.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
@@ -418,6 +444,100 @@ def _across(per_panel: list[dict[str, dict[str, float]]]) -> dict[str, Any]:
                 "panels": [float(a) for a in v],
             }
     return out
+
+
+def _ramp(d: np.ndarray, z: np.ndarray, sd: Any, dz_dnu: Any) -> np.ndarray:
+    """payoff + (1 - e^{-r tau}) N(z), with z_x = 1/sd, as price, Delta, K*Gamma, u_nu."""
+    x, height = d[:, 1], -np.expm1(-d[:, 3] * d[:, 0])
+    phi = np.exp(-0.5 * z * z) / math.sqrt(2 * math.pi)
+    cdf = np.array([0.5 * math.erfc(-v / math.sqrt(2)) for v in z])
+    c, cx, cxx = height * cdf, height * phi / sd, -height * phi * z / sd**2
+    return np.column_stack(
+        [
+            d[:, 16] + c,
+            d[:, 17] + np.exp(-x) * cx,
+            np.exp(-2 * x) * (cxx - cx),
+            height * phi * dz_dnu,
+        ]
+    )
+
+
+RAMP_WIDTHS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5)
+
+
+def alternatives(d: np.ndarray) -> dict[str, np.ndarray]:
+    """POST HOC, chosen after the verdict: other wrong functions, to see what the test separates."""
+    tau, x, nu, r = d[:, 0], d[:, 1], d[:, 2], d[:, 3]
+    ref, trap, pay = d[:, 8:12], d[:, 12:16], d[:, 16:20]
+    sd = np.sqrt(nu * tau)
+    d2 = (x + r * tau - 0.5 * nu * tau) / sd
+    dd2 = -(x + r * tau) / (2 * nu * sd) - np.sqrt(tau / nu) / 4
+    zero = np.zeros_like(x)
+    out = {"ramp N(d2), constant-nu Black-Scholes": _ramp(d, d2, sd, dd2)}
+    for w in RAMP_WIDTHS:
+        out[f"ramp N(x/{w})"] = _ramp(d, x / w, w, zero)
+    for a in (0.9, 1.1):
+        out[f"{a} c_b"] = pay + a * (trap - pay)
+    out["c_b + 5% of the missing time value"] = trap + 0.05 * (ref - trap)
+    intrinsic = np.maximum(np.exp(x) - np.exp(-r * tau), 0.0)
+    step = (x > -r * tau).astype(float)
+    out["discounted intrinsic"] = np.column_stack([intrinsic, step, zero, zero])
+    for a in (0.1, 0.2, 0.43):
+        out[f"payoff + {a} of the true time value"] = pay + a * (ref - pay)
+    return out
+
+
+def _alternative_table(data: list[np.ndarray]) -> dict[str, Any]:
+    per_panel: dict[str, list[np.ndarray]] = {}
+    for d in data:
+        for name, value in alternatives(d).items():
+            per_panel.setdefault(name, []).append(np.abs(value - d[:, 8:12]).mean(axis=0))
+    table = np.array([TABLE_18[k] for k in OUT])
+    out: dict[str, Any] = {}
+    for name, rows in per_panel.items():
+        mae = np.array(rows)
+        ratio = mae.mean(axis=0) / table
+        within = np.abs(mae[:, :2] / table[:2] - 1) <= TOLERANCE
+        out[name] = {
+            "mae": {k: float(mae[:, i].mean()) for i, k in enumerate(OUT)},
+            "over_table": {k: float(ratio[i]) for i, k in enumerate(OUT)},
+            "passes_price_and_delta": bool(np.all(np.abs(ratio[:2] - 1) <= TOLERANCE)),
+            "panels_passing": int(within.all(axis=1).sum()),
+        }
+    return out
+
+
+def _joint_gap(data: list[np.ndarray]) -> dict[str, Any]:
+    """The four gaps to Table 18 taken together, if the trap were their error function.
+
+    Their one panel and our five then share a law, so the gap (theirs minus our mean) has
+    covariance (1/n + 1/(5n)) S, with S the per-point covariance of the absolute errors.
+    """
+    err = np.vstack([np.abs(d[:, 12:16] - d[:, 8:12]) for d in data])
+    cov = np.cov(err.T) * (1 / N_POINTS + 1 / len(err))
+    gap = np.array([TABLE_18[k] for k in OUT]) - err.mean(axis=0)
+    sd = np.sqrt(np.diag(cov))
+    corr = np.corrcoef(err.T)
+
+    def chi2(idx: list[int]) -> float:
+        return float(gap[idx] @ np.linalg.solve(cov[np.ix_(idx, idx)], gap[idx]))
+
+    return {
+        "correlation": {
+            a: {b: float(corr[i, j]) for j, b in enumerate(OUT)} for i, a in enumerate(OUT)
+        },
+        "gap_theirs_minus_ours": {k: float(gap[i]) for i, k in enumerate(OUT)},
+        "gap_in_sd": {k: float(gap[i] / sd[i]) for i, k in enumerate(OUT)},
+        "chi2_price_u_nu_2dof": chi2([0, 3]),
+        "chi2_all_4dof": chi2([0, 1, 2, 3]),
+    }
+
+
+def _strike_time_value(data: list[np.ndarray]) -> dict[str, float]:
+    d = np.vstack(data)
+    d = d[np.abs(d[:, 1]) <= 0.05]
+    truth, cb = float((d[:, 8] - d[:, 16]).mean()), float(d[:, 20].mean())
+    return {"points": len(d), "true": truth, "c_b": cb, "share": cb / truth}
 
 
 def cmd_summarize() -> None:
@@ -452,6 +572,9 @@ def cmd_summarize() -> None:
         "verdict": ("Not supported", "Partly supported", "Supported")[passed],
         "comparison": verdict_rows,
         "slices": slices,
+        "post_hoc_alternatives": _alternative_table(data),
+        "joint_gap": _joint_gap(data),
+        "time_value_at_strike_abs_x_le_0.05": _strike_time_value(data),
         "feller_fail_fraction": float(np.mean([masks["feller_fails"](d).mean() for d in data])),
         "atm_fraction": float(np.mean([masks["atm_abs_x_le_0.05"](d).mean() for d in data])),
         "mean_reference_price_minus_payoff": float(
