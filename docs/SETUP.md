@@ -66,6 +66,8 @@ configuration and runs on CPU:
 uv run python run.py reference
 ```
 
+Validation arrays, labels and checkpoints are not in git; [CLI](CLI.md) says which commands need them.
+
 ## 5. Editor
 
 Open the folder in VS Code and accept the recommended extensions

@@ -1,6 +1,9 @@
-# Heston reference and evaluation CLI
+# Command-line interface
 
-Run the commands from a checkout with `uv sync --locked` completed.
+Run the commands from a checkout with `uv sync --locked` completed. Validation arrays (`data/p03_frozen`),
+labels (`data/a02_labels`) and checkpoints are not in git. On a fresh clone `reference`, `train`,
+`checkpoint-diff`, `jump-check` and `preflight --device cpu` work; `verify-validation`, the label commands
+and `eval` stop because their data is missing.
 
 | Command | Inputs | Output |
 | --- | --- | --- |
@@ -22,6 +25,7 @@ Run the commands from a checkout with `uv sync --locked` completed.
 uv run python run.py --help
 uv run python run.py reference
 uv run python run.py verify-validation --target local
+# score takes two files of your own; these names are placeholders
 uv run python run.py score data/qualified-reference.json data/predictions.json
 
 # Gate A smoke run (A04), then resume from its mid-run checkpoint and compare
@@ -30,6 +34,7 @@ uv run python run.py train --config config/training_smoke.yaml --out data/a04_sm
   --resume data/a04_smoke/uninterrupted/ckpt_adam_000025.pt
 uv run python run.py checkpoint-diff data/a04_smoke/uninterrupted/ckpt_final.pt \
   data/a04_smoke/resumed/ckpt_final.pt
+# eval needs the labels and validation arrays
 uv run python run.py eval --checkpoint data/a04_smoke/uninterrupted/ckpt_final.pt \
   --grid headline --out data/a04_smoke/eval --figure
 uv run python run.py jump-check --checkpoint data/a04_smoke/uninterrupted/ckpt_final.pt

@@ -4,12 +4,76 @@ Every version gets an entry, newest first. A version is the tag `v<version>` on
 `main`, where `<version>` is `version` in `pyproject.toml`. Tags mark known-good
 states that results, findings and models can cite.
 
+**Model versions and tags.** The `v0.x` tags versioned the repository while the model was being rebuilt.
+`v1.0.0` is both the package release and the model version: the rebuilt paper model. Later model names in
+the [roadmap](docs/ROADMAP.md) (v1.1, v1.2, … v2.0.0) label research steps. A step becomes a tag only when
+Kieran releases it. For example, run **B** is model step v1.1 and was not released as `v1.1.0`. Where older
+text says the research names are separate from git tags, this paragraph replaces it for `v1.0.0` onward.
+The step numbers and the v1/v2 boundary are proposals until `Q-B04` is answered.
+
 Versioning is semantic: MAJOR for a breaking change to anything another repo or
 a downstream reader relies on (a public API, the published schema, a CLI command
 or flag, an exit code); MINOR for additions; PATCH for fixes. Say who is
 affected by a MAJOR change and what they must do.
 
 ## Unreleased
+
+### Draft of v1.0.0 · the DeepSVM paper model, rebuilt with its errors
+
+**Do not use this model to price options or to hedge them.** It is released as a measured baseline.
+
+**What it is.** Run R (`config/baseline_r.yaml`, seed 17), trained on the Heston equation with no price
+data. It was trained at `v0.3.0rc3`; the training code and this config have not changed since. No trained
+weights, validation data or labels are in the repository.
+
+**Fidelity: faithful with listed exceptions.** It is a one-seed reconstruction that, at inferred Figure 3
+states, reproduces the report's price and Delta curves, including the spurious unit Delta jump and a peak
+price error within 12%, and sits close to the same wrong solution; it does not reproduce the original's
+Gamma next to the strike, its printed Figure 4 residuals, or its residual maps outside the stated training
+box, and settings the report omits were chosen by us. The exceptions in full
+([record](docs/findings/v1_fidelity_2026-12-21.md)):
+
+- Gamma lobe depths miss the 30% criterion: column 1 fails at every plausible state, columns 2 and 3 pass at
+  some states only.
+- Just left of the strike the original's Gamma is already negative and ours is positive.
+- Figure 4: one map outside the training box differs by a median factor of 55, the concentration at low
+  variance is weaker, and no tested reduction of either set of maps gives the printed MSEs.
+- The price error far left of the strike is many times the original's (both are tiny).
+- The match of the training loss depends on our reading that the loss has a separate at-the-money term.
+  Without it, the loss criterion would fail.
+
+*Pending B14:* whether seeds 29 and 43 pass the same criteria, and how far they differ from seed 17.
+
+**Known errors** (seed 17, [evaluation](docs/findings/seed17_production_2026-12-21.md)):
+
+- At the strike the model keeps about 9% of the true time value (0.0104 against 0.1198 of strike).
+  At-the-money price error averages 0.093 of strike.
+- Delta jumps by exactly 1 at the strike, for any weights. Beside the strike its typical error is about 0.5.
+- Gamma (as K·Γ) is at most about 3% better than predicting zero, and 5% worse than that at the money.
+- Price falls below the bound `eˣ − e^(−rτ)` on about a third of validation rows.
+- Delta and Gamma at τ ≤ 0.05 are unscored (no accepted reference values). Training covered ν ≤ 0.4 and
+  Feller-passing parameters only.
+- Cause: the loss never sees the point source that the payoff's kink puts into the equation. The model sits
+  close to one of many smooth, wrong, near-zero-loss solutions. Ten times more L-BFGS did not help.
+
+**Who is affected.** Anyone who reads a price or a sensitivity from this model. Coming from `v0.2.0`, nothing
+has to change: no CLI command, flag, `schema.py` column or exit code was added, removed or redefined, and
+existing config fingerprints are unchanged. One report file changed shape: `preflight.json` now keeps the GPU properties
+under a `gpu` key (the old row crashed on every GPU host). There is no `v0.3.0`: the `0.3.0rc` pre-releases below lead to
+this release.
+
+**Added in Phase B** (details in the `rc` entries and [findings](docs/findings/)):
+
+- Full-length R and B runs on a Colab A100, with the tooling to train unattended and fetch results.
+  R and B (the corrected sampling formula) showed no detectable difference on seed 17.
+- An optional `model.base` config key that changes the price formula. The default, `eq10`, is the paper's
+  and is the only one that is v1.0.0. Smoother bases, tried in short pilots, restore the at-the-money time
+  value, but do worse on Gamma and far from the strike.
+- *Pending:* the full-length Black–Scholes-base run (V2-B).
+- The fidelity comparison with the original figures; a check on another group's DeepSVM rebuild, whose
+  errors are consistent with the same explanation without proving it; and an untrained-formula baseline
+  that beats every model scored so far on headline price, Delta and Gamma (published prior art).
+- A [roadmap](docs/ROADMAP.md) to v2.0.0 and a [related-work review](docs/findings/related_work_2026-12.md).
 
 ## 0.3.0rc4 · pre-release on `epic/phase-b` (2026-12-21)
 
