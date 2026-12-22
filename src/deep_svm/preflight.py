@@ -46,7 +46,7 @@ import yaml
 
 from deep_svm import provenance
 from deep_svm.config import ROOT, TrainConfig, label_config, train_config
-from deep_svm.model import DeepONet, DeepONetConfig
+from deep_svm.model import DeepONet
 from deep_svm.pde import Points, apply_operator, evaluate_loss
 from deep_svm.sampling import sample_points
 from deep_svm.train.checkpoint import (
@@ -289,7 +289,7 @@ def measure_seed_portability() -> dict[str, Any]:
     """Everything P3 compares: initial weights, baseline sample pools, Adam batch indices."""
     cfg = train_config(BASELINE)
     torch.manual_seed(cfg.seed)
-    shape = DeepONetConfig(width=cfg.model.width, p=cfg.model.p, depth=cfg.model.depth)
+    shape = cfg.model.network()
     model = DeepONet(shape, F64)
     pools: dict[str, Any] = {}
     sizes = {"interior": cfg.data.interior, "atm": cfg.data.atm, "boundary": cfg.data.boundary}
@@ -320,7 +320,7 @@ def capture_rar_selection(checkpoint: Path, device: torch.device) -> dict[str, l
     """Redo the RAR event stored in a ``rar_before`` checkpoint, returning what it selected."""
     payload = load_checkpoint(checkpoint, "cpu")
     cfg = TrainConfig.model_validate(payload["config"])
-    shape = DeepONetConfig(cfg.model.width, cfg.model.p, cfg.model.depth)
+    shape = cfg.model.network()
     model = DeepONet(shape, F64)
     model.load_state_dict(payload["model"])
     model.to(device)
@@ -748,7 +748,7 @@ def _p4(board: Board, opts: PreflightOptions) -> None:
     enforce_determinism(device)
     cfg = _smoke_config(opts, device="cpu")
     torch.manual_seed(cfg.seed)
-    shape = DeepONetConfig(cfg.model.width, cfg.model.p, cfg.model.depth)
+    shape = cfg.model.network()
     cpu_model = DeepONet(shape, F64)
     gpu_model = DeepONet(shape, F64)
     gpu_model.load_state_dict(cpu_model.state_dict())
@@ -888,7 +888,7 @@ def _p6(board: Board, opts: PreflightOptions, results: dict[str, Any]) -> int | 
     results["gemm_tflops"] = rates
     cfg = train_config(BASELINE, opts.root).model_copy(update={"device": opts.device})
     torch.manual_seed(cfg.seed)
-    model = DeepONet(DeepONetConfig(cfg.model.width, cfg.model.p, cfg.model.depth), F64).to(device)
+    model = DeepONet(cfg.model.network(), F64).to(device)
     sets = _baseline_sets(cfg, device)
     rows = sum(len(p) for p in sets)
     timings = [_time_closures(model, sets, c, device) for c in CHUNKS]
