@@ -56,8 +56,16 @@ def test_scripts_compile_and_cell_1_is_the_mount_alone():
     assert len(re.findall(r"^# ===== CELL [123]:", text, flags=re.M)) == 3
 
 
+NEXT_SESSION = [
+    "config/baseline_b_iv.yaml",
+    "config/baseline_b_bs_s29.yaml",
+    "config/baseline_b_bs_s43.yaml",
+]
+
+
 def test_cell_2_defaults_are_the_spec():
-    assert D.RUNS == ["config/baseline_r.yaml", "config/baseline_b.yaml"]
+    assert D.RUNS == NEXT_SESSION
+    assert all((ROOT / c).is_file() for c in D.RUNS)
     assert D.DRIVE_DIR == f"/content/drive/MyDrive/deep-svm-runs/{D.TAG}/"
     assert (D.CHUNK, D.AUTO_STOP, D.KEEP) == (65536, True, "all")
     assert (D.SYNC_INTERVAL_S > 0) and D.TAG.startswith("v")
@@ -518,11 +526,70 @@ def test_v2b_config_differs_from_baseline_b_only_in_model_base():
     assert fp_b.startswith("cf57ec5b") and config_fingerprint(cfg) != fp_b
 
 
-def test_cell_2_documents_the_v2b_run_and_pins_rc4():
+def test_cell_2_pins_v14_in_both_drivers_and_keeps_the_older_runs_as_examples():
     text = SCRIPT.read_text()
-    assert D.TAG == "v0.3.0rc4" and 'TAG = "v0.3.0rc4"' in PREFLIGHT.read_text()
-    assert 'RUNS = ["config/baseline_b_bs.yaml"]' in text  # commented-out example
-    assert D.RUNS == ["config/baseline_r.yaml", "config/baseline_b.yaml"]
+    assert D.TAG == "v1.4.0rc1" and 'TAG = "v1.4.0rc1"' in PREFLIGHT.read_text()
+    assert D.RUNS == NEXT_SESSION
+    # each older run is a commented-out pair: the tag that holds it, then its configs
+    for tag, runs in (
+        ("v0.3.0rc4", '"config/baseline_b_bs.yaml"'),
+        ("v0.3.0rc3", '"config/baseline_r.yaml", "config/baseline_b.yaml"'),
+        (
+            "v0.3.0rc3",
+            '"config/baseline_r_s29.yaml", "config/baseline_b_s29.yaml", '
+            '"config/baseline_r_s43.yaml", "config/baseline_b_s43.yaml"',
+        ),
+    ):
+        assert f'# TAG = "{tag}"\n# RUNS = [{runs}]\n' in text
+
+
+def test_v2b_seed_configs_differ_from_v2b_only_in_seed():
+    base = _cfg("baseline_b_bs")
+    assert base["seed"] == 17
+    fps = {config_fingerprint(train_config(Path("config/baseline_b_bs.yaml")))}
+    for seed in (29, 43):
+        rep = _cfg(f"baseline_b_bs_s{seed}")
+        assert rep["seed"] == seed
+        rep["seed"] = base["seed"]
+        assert rep == base
+        cfg = train_config(Path(f"config/baseline_b_bs_s{seed}.yaml"))
+        assert cfg.seed == seed and cfg.model.base == "black_scholes"
+        fps.add(config_fingerprint(cfg))
+    assert len(fps) == 3
+
+
+def test_the_next_session_survives_a_disconnect_between_its_three_runs(tmp_path: Path):
+    """C04: run 2 is cut short, only Drive survives, and a new session finishes all three."""
+    import shutil
+
+    def hooks() -> FakeHooks:
+        h = FakeHooks(tmp_path)
+        for cfg in D.RUNS:
+            (h.repo / cfg).write_text("seed: 17\n")
+        return h
+
+    iv, s29, s43 = (Path(c).stem for c in D.RUNS)
+    first = hooks()
+    real_train = first.train
+
+    def lost(repo, cfg, out, chunk, log):
+        if Path(cfg).stem != s29:
+            return real_train(repo, cfg, out, chunk, log)
+        (Path(out) / "ckpt_latest.pt").write_bytes(b"half")
+        raise KeyboardInterrupt  # the only in-process way to stop without unassigning
+
+    first.train = lost  # type: ignore[method-assign]
+    out, drive = _go(tmp_path, first, runs=D.RUNS)
+    assert out == "left_up_interrupted" and (drive / iv / "DONE").is_file()
+    shutil.rmtree(tmp_path / "local")
+    second = hooks()
+    out, drive = _go(tmp_path, second, runs=D.RUNS)
+    assert out == "unassigned" and second.events == ["flush", "unassign"]
+    assert second.trained == [s29, s43]
+    log = (tmp_path / "local/_session/driver.log").read_text()
+    assert f"{iv}: DONE marker on Drive, skipping" in log and f"{s29}: resuming" in log
+    assert all((drive / s / "DONE").is_file() for s in (iv, s29, s43))
+    assert json.loads((drive / "MANIFEST.json").read_text())["all_verified"]
 
 
 def _setup_with_fake_sh(tmp_path: Path, monkeypatch, uv_dir: Path | None):

@@ -315,10 +315,10 @@ lead, requeue) are not meaningful there; P9 (SIGUSR1) still runs.
 
 **Pin the tag.** Production runs from a pinned tag on the epic: `v0.3.0rc2` (`636b883`) has a clean `PREFLIGHT GO` on a Colab
 A100 (driver 580.82.07, torch 2.16.0+cu132, chunk 65,536, 2026-12-21; [B06C result](campaigns/2026-12-phase-b/results/B06C_result.md)).
-Both drivers take the tag from a `TAG` setting (default `v0.3.0rc4`, the first tag with the V2-B config; `v0.3.0rc3` is the first with the training driver and the seed-29/43 configs); it must contain every config you run. A dirty clone
+Both drivers take the tag from a `TAG` setting (default `v1.4.0rc1`, the first tag with `baseline_b_iv` and the V2-B seed configs; `v0.3.0rc4` is the first with the V2-B config, `v0.3.0rc3` the first with the training driver and the Eq. 10 seed-29/43 configs); it must contain every config you run. A dirty clone
 is refused by P0 (NO-GO), by design. The release tag, `v1.0.0`, goes on `main`.
 
-**Cost.** A full R or B run takes about 37 min and about 6 compute units (measured, B05) at 1.13 closures per L-BFGS iteration (at 6.2 it would
+**Cost.** A full R or B run takes about 37 min and about 6 compute units (measured, B05; V2-B, the Black–Scholes base, took 44 min) at 1.13 closures per L-BFGS iteration (at 6.2 it would
 be about 2.8 h and 26 units). The whole preflight session cost 2.3 units. Kieran's balance refills by 200 a month, up to 600.
 
 **Colab traps.** Colab sets `MPLBACKEND=module://matplotlib_inline.backend_inline`, which subprocesses inherit; B07 made
@@ -327,15 +327,28 @@ then `colab ssh -s b06c -- CMD`, and always `colab stop`.
 
 ### 10.1 Production workflow: mount, settings, walk away, fetch, evaluate (B09)
 
-`scripts/colab_train_notebook.py` trains R and B unattended, keeps **everything** on Google Drive and then ends the runtime.
+`scripts/colab_train_notebook.py` trains the runs in `RUNS` unattended, keeps **everything** on Google Drive and then ends the runtime.
 `runtime.unassign()` destroys the VM and its disk, so nothing is trusted to survive there.
 
+**Next session: model step v1.4, plus the V2-B seeds.** Paste it unedited. Kieran tags `v1.4.0rc1` first.
+
+| Setting | Value |
+|---|---|
+| `TAG` | `v1.4.0rc1` |
+| `RUNS` | `config/baseline_b_iv.yaml` (v1.4, seed 17), `config/baseline_b_bs_s29.yaml`, `config/baseline_b_bs_s43.yaml` (V2-B seeds 29, 43) |
+| `DRIVE_DIR` | `/content/drive/MyDrive/deep-svm-runs/v1.4.0rc1/` |
+| `CHUNK`, `AUTO_STOP`, `KEEP` | `65536`, `True`, `"all"` |
+
+Estimated cost: V2-B took 44 min (about 7 units), so three runs take about 2 h 15 min and 21–22 units, plus a few
+minutes of set-up. No full `integrated_variance` run has been timed; a CPU pilot of one closure found no difference from
+`black_scholes`. Allow about 6 GB of Drive space (about 2 GB per run). The order puts v1.4 first, so a session cut
+short still has it. Seeds 29 and 43 of v1.4 are not in this session ([roadmap](ROADMAP.md) section 3).
+
 1. **Open an A100 runtime** (Runtime > Change runtime type > A100 GPU) and **keep the tab open**: Colab Pro does not guarantee
-   background execution with the tab closed. Allow about 75 min and about 13 compute units for R and B (about 37 min and 6
-   units each) and about 3.5 GB of Drive space per run.
+   background execution with the tab closed. Time, units and Drive space: see the table above.
 2. **CELL 1: the Drive mount, alone.** Paste, run, approve the pop-up. It also checks that `MyDrive` is writable.
-3. **CELL 2: settings.** `TAG` (a pinned tag with your configs), `RUNS` (committed config paths; default the two seed-17
-   baselines; replicates are `config/baseline_{r,b}_s{29,43}.yaml`), the V2-B production run (Black-Scholes base, Q-B03) is `RUNS = ["config/baseline_b_bs.yaml"]` (tag `v0.3.0rc4` or later), `DRIVE_DIR` (default
+3. **CELL 2: settings.** `TAG` (a pinned tag with your configs), `RUNS` (committed config paths; the defaults are in the table
+   above, and commented lines in CELL 2 give each older run with its tag), `DRIVE_DIR` (default
    `/content/drive/MyDrive/deep-svm-runs/<TAG>/`), `CHUNK = 65536`, `AUTO_STOP = True`, `KEEP = "all"` (a smaller checkpoint
    set is opt-in; `ckpt_latest.pt`, `ckpt_final.pt` and every non-checkpoint file are always copied).
 4. **CELL 3: run and walk away from the screen.** It checks the GPU is an A100/H100, clones `TAG` and verifies HEAD against

@@ -23,6 +23,7 @@ import yaml
 
 from deep_svm import preflight, provenance
 from deep_svm.config import ROOT
+from deep_svm.model import DeepONet
 from deep_svm.pipeline import run_preflight_command
 
 _smoke = importlib.import_module("test_training_smoke")
@@ -434,3 +435,29 @@ def test_p0_gpu_row_survives_gpu_properties_that_carry_a_name_key(
     (row,) = [r for r in board.rows if r.name == "GPU"]
     assert row.status == "PASS" and "NVIDIA A100-SXM4-40GB" in row.measured
     assert row.data == {"gpu": props}  # the JSON keeps every property, under one key
+
+
+def test_every_network_the_preflight_builds_has_the_configured_base(
+    tiny_world, monkeypatch: pytest.MonkeyPatch
+):
+    """C04: P3, the RAR capture, P4 and P6 rebuilt the network from width, p and depth only, so a
+    config with another ``model.base`` was silently checked and timed as the paper's Eq. 10."""
+    for path in (preflight.SMOKE, preflight.BASELINE):
+        cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+        cfg["model"]["base"] = "black_scholes"
+        path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    built: list[str] = []
+
+    def recording(shape: Any, *args: Any) -> Any:
+        built.append(shape.base)
+        return DeepONet(shape, *args)
+
+    monkeypatch.setattr(preflight, "DeepONet", recording)
+    preflight.measure_seed_portability()  # P3
+    run = tiny_world.run_dir_parent / "base_smoke"
+    preflight.measure_smoke(run, tiny_world)  # P5, whose RAR capture rebuilds from a checkpoint
+    board = preflight.Board(lambda line: None)
+    preflight._p4(board, tiny_world)
+    preflight._p6(board, tiny_world, {})
+    assert len(built) == 5 and set(built) == {"black_scholes"}, built  # P4 builds a pair
+    assert {r.status for r in board.rows if r.id == "P4"} == {"PASS"}

@@ -56,7 +56,7 @@ import time
 ROOT = pathlib.Path("/content/b06c")
 RES = ROOT / "results"
 REPO = ROOT / "deep-svm"
-TAG = "v0.3.0rc4"  # any pinned tag of the public repo; the expected commit is resolved from it in CELL 1
+TAG = "v1.4.0rc1"  # any pinned tag of the public repo; the expected commit is resolved from it in CELL 1
 URL = "https://github.com/KieranMalandain/deep-svm"
 UVBIN = str(pathlib.Path.home() / ".local/bin")
 VENV = str(ROOT / "venv")

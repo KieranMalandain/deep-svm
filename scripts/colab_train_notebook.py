@@ -32,8 +32,8 @@ failure at 2 a.m. does not bill for hours; such a run is never marked DONE (STAT
 stops at the first failed run (a second run on the same hardware would likely fail the same way). If YOU interrupt the
 cell (stop button) it syncs and verifies but does NOT unmount or unassign: you are present.
 
-EXPECTED COST. One run: about 36 min on an A100 and about 6-7 compute units (A100 is 9.59 units/h); the default two runs
-(R and B): about 75 min and 13 units. About 5 GB per run goes to Drive (about 63 MB per checkpoint, about 80 of them):
+EXPECTED COST. A100 is 9.59 units/h. An Eq. 10 run took about 36 min (6-7 units) and the V2-B run 44 min (about 7 units);
+the default three runs: about 2 h 15 min and 21-22 units. About 2 GB per run stays on Drive (1.9 GB measured):
 check you have the space. Copy time and bytes are measured and recorded in MANIFEST.json.
 
 AFTER A DISCONNECT (tab closed, runtime recycled, Drive unmounted): open a fresh A100 runtime and re-run CELLS 1-3. A run
@@ -63,14 +63,26 @@ _probe.unlink()
 print("Drive is mounted and writable:", os.listdir("/content/drive/MyDrive")[:5])
 
 # ===== CELL 2: settings. Edit by hand, then run. =====
-# TAG: a pinned tag of the PUBLIC repo that contains every config in RUNS. v0.3.0rc3 is the first tag with this
-# driver and the seed-29/43 configs (v0.3.0rc2 has only the seed-17 baselines; it had the clean PREFLIGHT GO).
-# v0.3.0rc4 is the first tag with config/baseline_b_bs.yaml (the V2-B run, Q-B03).
-TAG = "v0.3.0rc4"
+# TAG: a pinned tag of the PUBLIC repo that contains every config in RUNS. v1.4.0rc1 is the first tag with
+# config/baseline_b_iv.yaml (roadmap v1.4) and the seed-29/43 configs of V2-B.
+TAG = "v1.4.0rc1"
 # RUNS: committed config paths, relative to the repo root, run in this order. Each needs a distinct file name.
-RUNS = ["config/baseline_r.yaml", "config/baseline_b.yaml"]
-# The V2-B run (Black-Scholes base, Q-B03; needs a tag that contains it, v0.3.0rc4 or later):
+# This session: v1.4 at seed 17, then V2-B at seeds 29 and 43.
+RUNS = [
+    "config/baseline_b_iv.yaml",
+    "config/baseline_b_bs_s29.yaml",
+    "config/baseline_b_bs_s43.yaml",
+]
+# Older runs. To repeat one, set BOTH lines, so TAG (and with it DRIVE_DIR) names the code that made it:
+# the V2-B run at seed 17 (Black-Scholes base, Q-B03):
+# TAG = "v0.3.0rc4"
 # RUNS = ["config/baseline_b_bs.yaml"]
+# the Eq. 10 pair at seed 17 (v0.3.0rc2 has these configs but not this driver):
+# TAG = "v0.3.0rc3"
+# RUNS = ["config/baseline_r.yaml", "config/baseline_b.yaml"]
+# the Eq. 10 replicates:
+# TAG = "v0.3.0rc3"
+# RUNS = ["config/baseline_r_s29.yaml", "config/baseline_b_s29.yaml", "config/baseline_r_s43.yaml", "config/baseline_b_s43.yaml"]
 # DRIVE_DIR: everything is kept here (created if missing). One folder per TAG keeps results from mixing.
 DRIVE_DIR = f"/content/drive/MyDrive/deep-svm-runs/{TAG}/"
 CHUNK = 65536  # the preflight's choice (B06C: about 0.31 s/closure at 65,536)
