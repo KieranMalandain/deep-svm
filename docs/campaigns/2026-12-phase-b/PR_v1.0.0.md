@@ -80,9 +80,9 @@ it on the final SHA (`gh workflow run ci.yml --ref epic/phase-b`).
 2. Gate B asks for paired results and a frozen run B. Release with seeds 29 and 43 scored and B frozen
    (proposed), or release on seed 17 alone and say so.
 3. The number: `v1.0.0` on `main`, with no `v0.3.0`; and the model-version rule in the changelog header.
-4. Ship without weights (proposed), or attach the seed-17 checkpoints somewhere.
-5. The public repository has no licence file. Add one before the release?
 
-Before merge: set the version to `1.0.0` in `pyproject.toml` and `uv.lock`, move the changelog draft under
-its version heading, and reword the package description, which still says "O(1) option pricing". Tag after
-merge. `Q-B04` is not needed for this release.
+Already decided by Kieran (2026-12-21): MIT licence; release without weights, and publish them later on
+Hugging Face.
+
+Before merge: set the version to `1.0.0` in `pyproject.toml` and `uv.lock`, and move the changelog draft under
+its version heading. Tag after merge. `Q-B04` is not needed for this release.

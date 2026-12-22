@@ -24,7 +24,7 @@ affected by a MAJOR change and what they must do.
 
 **What it is.** Run R (`config/baseline_r.yaml`, seed 17), trained on the Heston equation with no price
 data. It was trained at `v0.3.0rc3`; the training code and this config have not changed since. No trained
-weights, validation data or labels are in the repository.
+weights, validation data or labels are in the repository. The weights are to follow later on Hugging Face.
 
 **Fidelity: faithful with listed exceptions.** It is a one-seed reconstruction that, at inferred Figure 3
 states, reproduces the report's price and Delta curves, including the spurious unit Delta jump and a peak

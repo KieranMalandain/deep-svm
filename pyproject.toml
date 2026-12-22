@@ -3,7 +3,9 @@
 [project]
 name = "deep-svm"
 version = "0.3.0rc4"   # the ONE place the version lives; a version tag must equal "v" + this
-description = "deep-svm is a physics-informed deep operator network for O(1) option pricing under the Heston stochastic volatility model (SVM)"
+description = "Rebuild of DeepSVM, a physics-informed deep operator network for European calls under the Heston model, errors included"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.12"   # NARROW pin, deliberately — see guide §3.1
 dependencies = [
     # Runtime only. Everything imported by src/ or scripts/ at runtime, even if

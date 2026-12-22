@@ -73,3 +73,7 @@ above. It can run the tests, this check and the [small training run](docs/CLI.md
   branches are phase-b/&lt;task-id&gt;-&lt;slug&gt;, cut from epic/phase-b; push and stop, the orchestrator
   merges into the epic and Kieran merges the epic into main.
 - [GPU runbook](docs/BOUCHET_HPC.md) covers a Colab A100 and Yale Bouchet; the filename is historical.
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE).
