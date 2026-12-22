@@ -9,7 +9,7 @@ states that results, findings and models can cite.
 the [roadmap](docs/ROADMAP.md) (v1.1, v1.2, … v2.0.0) label research steps. A step becomes a tag only when
 Kieran releases it. For example, run **B** is model step v1.1 and was not released as `v1.1.0`. Where older
 text says the research names are separate from git tags, this paragraph replaces it for `v1.0.0` onward.
-The step numbers and the v1/v2 boundary are proposals until `Q-B04` is answered.
+Kieran agreed the step numbers and the v1/v2 boundary on 2026-12-21 (`Q-B04`).
 
 Versioning is semantic: MAJOR for a breaking change to anything another repo or
 a downstream reader relies on (a public API, the published schema, a CLI command

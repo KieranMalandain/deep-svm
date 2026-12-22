@@ -4,19 +4,19 @@
 
 **Phase A is closed (Gate A, `v0.2.0`). Phase B is open on `epic/phase-b`** and its release is `v1.0.0`,
 the paper model rebuilt with its errors. It is not a usable pricer. Order of work (Kieran, 2026-12-21):
-confirm v1.0.0; diagnose the errors in v1.y.z; then improve the architecture in v2.y.z. The proposed steps
-and decisions are in the **[roadmap](ROADMAP.md)** (`Q-B04`).
+confirm v1.0.0; diagnose the errors in v1.y.z; then improve the architecture in v2.y.z. The agreed steps
+and decisions are in the **[roadmap](ROADMAP.md)** (`Q-B04`, answered 2026-12-21).
 
 1. Release v1.0.0: R is faithful with listed exceptions on seed 17 (B11). B15 makes the documents true and
    drafts the [PR](campaigns/2026-12-phase-b/PR_v1.0.0.md). The version bump, PR, merge and tag remain.
 2. Pending: B14 scores seeds 29 and 43 from the `v0.3.0rc4` Colab runs, and the full-length V2-B run is to be
    scored. The changelog and PR drafts mark what waits on them.
 3. Gate B: conditions 1 to 3 have seed-17 evidence (B05); seeds and freezing B remain.
-4. Kieran answers `Q-B04`. The v1.y ladder starts after that.
+4. Start the v1.y ladder after the v1.0.0 release (`Q-B04` is answered: all seven recommendations accepted).
 
 Production runs on a **Colab A100** from a pinned tag, about 37 min and 6 compute units per run. Labels
 never leave the Mac, so scoring happens there. Bouchet stays an unreachable option. Open: **Q-B01**
-(defaults apply) and **Q-B04**. See the [Phase B plan](campaigns/2026-12-phase-b/README.md) and
+(defaults apply). See the [Phase B plan](campaigns/2026-12-phase-b/README.md) and
 [GPU runbook](BOUCHET_HPC.md) (filename kept so links do not break).
 
 | Item | State | Evidence |

@@ -33,8 +33,8 @@ one of many wrong functions that the training loss barely penalizes.*
 ## Where the project goes next
 
 v1.y diagnoses these errors one change at a time. v2 changes the network and has to beat the untrained
-formulas. The [roadmap](docs/ROADMAP.md) gives steps and pass criteria; they are proposals until the open
-questions (`Q-B04`) are answered. Two more seeds and a full-length Black–Scholes-base run are not yet
+formulas. The [roadmap](docs/ROADMAP.md) gives steps and pass criteria; Kieran agreed its
+decisions on 2026-12-21. Two more seeds and a full-length Black–Scholes-base run are not yet
 scored. [Project state](docs/PROJECT_STATE.md) has the current status, and the
 [changelog](CHANGELOG.md) says how model versions and tags relate.
 

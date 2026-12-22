@@ -193,8 +193,8 @@ later checkout.
 ## 8. Delivery and non-goals
 
 The order of work is set by model version. Step numbers from v1.y on, their pass
-criteria and the v1/v2 boundary are proposals in the [roadmap](ROADMAP.md)
-until `Q-B04` is answered. The [research plan](deepsvm-research-plan.md) is the
+criteria and the v1/v2 boundary are agreed in the [roadmap](ROADMAP.md)
+(`Q-B04`, 2026-12-21). The [research plan](deepsvm-research-plan.md) is the
 record of the earlier plan.
 
 1. Done: [Phase 0](campaigns/2026-12-phase0/README.md) (reference checks and frozen

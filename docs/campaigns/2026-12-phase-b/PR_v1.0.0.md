@@ -85,4 +85,4 @@ Already decided by Kieran (2026-12-21): MIT licence; release without weights, an
 Hugging Face.
 
 Before merge: set the version to `1.0.0` in `pyproject.toml` and `uv.lock`, and move the changelog draft under
-its version heading. Tag after merge. `Q-B04` is not needed for this release.
+its version heading. Tag after merge. `Q-B04` is answered.

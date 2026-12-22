@@ -1,8 +1,8 @@
 # Roadmap: v1.0.0 to v2.0.0
 
 21 December 2026. Order of work (Kieran): rebuild v1.0.0 faithfully, errors included; diagnose those
-errors in v1.y.z; then improve the architecture in v2.y.z. Step numbers, criteria and the v1/v2 boundary are
-B13's **proposals**; Kieran decides section 6. These are model versions; the
+errors in v1.y.z; then improve the architecture in v2.y.z. Kieran **accepted** all seven
+recommendations in section 6 on 2026-12-21, so the steps, the v1/v2 boundary and the v2.0.0 bar are agreed. These are model versions; the
 [changelog header](../CHANGELOG.md) says how they relate to tags.
 Sources: [findings](findings/), [related work](findings/related_work_2026-12.md) and [B13 evidence](campaigns/2026-12-phase-b/results/B13_evidence.json).
 
@@ -72,7 +72,7 @@ base is published ([PIRanNN](https://arxiv.org/abs/2611.19792)): a baseline, not
 
 ## 3. v1.y.z: a ladder that changes one thing per step
 
-**Proposed boundary.** v1.y changes what surrounds the learned map: sampling, fixed base, loss, optimizer.
+**Boundary (agreed).** v1.y changes what surrounds the learned map: sampling, fixed base, loss, optimizer.
 v2 changes the learned map: its inputs, output head or internal structure.
 
 **Rules**
@@ -124,7 +124,7 @@ why BeTINN's plain DeepONet beat its DeepSVM rebuild 13 times on price, and give
 
 ## 4. v2.0.0: what would justify the number
 
-Proposed (decision 7): a changed learned map that beats **each** of these on headline price, Delta and KΓ, on
+Agreed (decision 7): a changed learned map that beats **each** of these on headline price, Delta and KΓ, on
 all three seeds:
 
 1. v1.0.0
@@ -170,7 +170,7 @@ Proposed targets, beyond section 4:
 
 Keep `sealed_inputs` closed until candidates are frozen.
 
-## 6. Decisions for Kieran
+## 6. Decisions (Kieran accepted every recommendation, 2026-12-21)
 
 | # | Question | Recommendation |
 |---|---|---|

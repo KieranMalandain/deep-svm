@@ -107,7 +107,7 @@ function counts as v1.y or v2 is now Q-B04, not "Phase C".
 
 ## Q-B04 · Decisions the roadmap needs
 
-**Status: OPEN.** **Raised:** 2026-12-21 by B13. **Blocks:** everything after Gate B; nothing before it.
+**Status: ANSWERED** (Kieran, 2026-12-21: agrees with all seven defaults). **Raised:** 2026-12-21 by B13.
 The reasons are in [`docs/ROADMAP.md`](../../ROADMAP.md) section 6. The proposed defaults are:
 
 1. **Base function: v1.y or v2?** Default: v1.y.
