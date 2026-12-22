@@ -15,13 +15,17 @@ Stages (raw output under ``data/c01_eval/``, gitignored):
     evals      scorecards (adam_end, final x headline, dense_strike) and the A1 jump check of the
                full run, one process per thread
     rows       per-row predictions: full run, 500-iteration pilot, run B seed 17
+    path       the rule quantities at every saved checkpoint of the full run (adam_end, the 19
+               L-BFGS checkpoints, final), added after review: the verdict names ``final`` only,
+               and this shows how much it depends on that
     summarize  build ``docs/campaigns/2026-12-v1y/results/C01_evidence.json`` and print the tables
     verify     recompute the verdict numbers by a second route (own forward pass and autograd for
                the model, textbook Black-Scholes Greeks in numpy for the base)
 
 Reproduce (from the worktree root, at most 5 threads)::
 
-    for s in evals rows summarize verify; do uv run python scripts/probe_v2b_production.py $s; done
+    P=scripts/probe_v2b_production.py
+    for s in evals rows path summarize verify; do uv run python $P $s; done
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ import math
 import os
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -129,6 +133,77 @@ def cmd_rows() -> None:
             pred.write_parquet(EVAL / "rows" / f"{grid}_{name}.parquet")
             print("rows", grid, name, flush=True)
         table.drop("suite_hash").write_parquet(EVAL / "rows" / f"{grid}_table.parquet")
+
+
+# ------------------------------------------------------------------- the checkpoint path
+
+
+def _path_checkpoints() -> dict[str, Path]:
+    """L-BFGS iteration -> checkpoint of the full run; 0 is ``adam_end`` and 5000 ``final``."""
+    out = {"0": CHECKPOINTS["adam_end"]}
+    out |= {str(int(p.stem.split("_")[-1])): p for p in sorted(FULL.glob("ckpt_lbfgs_*.pt"))}
+    out["5000"] = CHECKPOINTS["final"]
+    if len(out) != 21:
+        raise RuntimeError(f"expected 19 L-BFGS checkpoints plus two, found {len(out)}")
+    return out
+
+
+def _path_one(job: tuple[str, Path]) -> tuple[str, dict[str, float]]:
+    iteration, ckpt = job
+    torch.set_num_threads(1)
+    table = _queries_and_labels("headline")
+    model, _ = model_from_checkpoint(ckpt)
+    pred = predict(model, table, 4096)
+    x, tau = table["x"].to_numpy(), table["tau"].to_numpy()
+    out: dict[str, float] = {}
+    for o in OUTPUTS:
+        ref = table[f"ref_{o}"].to_numpy()
+        ok = (table[f"st_{o}"].to_numpy() == "accepted") & (tau > 0)
+        err = np.abs(pred[o].to_numpy() - ref)
+        out[o] = float(err[ok].mean())
+        if o == "u":
+            out["atm_u"] = float(err[ok & (np.abs(x) <= 0.05)].mean())
+            at0 = ok & (x == 0) & (tau > 0.05)
+            out["time_value_ratio"] = float(pred[o].to_numpy()[at0].mean() / ref[at0].mean())
+        if o == "k_gamma":
+            out["k_gamma_x_le_-1p5"] = float(err[ok & (x <= -1.5)].mean())
+            out["k_gamma_x_gt_-1p5"] = float(err[ok & (x > -1.5)].mean())
+    print("path", iteration, flush=True)
+    return iteration, out
+
+
+def cmd_path(threads: int) -> None:
+    EVAL.mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(threads) as pool:
+        done = dict(pool.map(_path_one, _path_checkpoints().items()))
+    (EVAL / "path.json").write_text(json.dumps(done), encoding="utf-8")
+
+
+def _path(head: Rows) -> dict[str, Any]:
+    """The saved path with the training loss and whether each rule would hold at that point.
+
+    Not a verdict: the rules name ``final``. It exists because the K*Gamma margin turned out to
+    move far more between checkpoints than it is wide.
+    """
+    points = json.loads((EVAL / "path.json").read_text(encoding="utf-8"))
+    losses = _training()["full"]["lbfgs_loss_at_iteration"]
+    base = {o: head.mae("base_bs", o, head.slices["headline"]) for o in OUTPUTS}
+    base_atm = head.mae("base_bs", "u", head.slices["atm"])
+    for iteration, row in points.items():
+        row["loss"] = losses[iteration]
+        row["rule1_pass"] = all(row[o] < base[o] for o in OUTPUTS)  # type: ignore[operator]
+        row["rule2_pass"] = 0.8 <= row["time_value_ratio"] <= 1.2 and row["atm_u"] <= base_atm
+    mask = head.slices["headline"] & head.ok["k_gamma"]
+    return {
+        "note": "added after review; the rules name final only; the split at x = -1.5 is post hoc",
+        "sqrt_nu_base": base
+        | {
+            "atm_u": base_atm,
+            "k_gamma_x_le_-1p5": head.mae("base_bs", "k_gamma", mask & (head.x <= -1.5)),
+            "k_gamma_x_gt_-1p5": head.mae("base_bs", "k_gamma", mask & (head.x > -1.5)),
+        },
+        "by_lbfgs_iteration": points,
+    }
 
 
 # -------------------------------------------------------------------------------- the bases
@@ -381,13 +456,14 @@ def _robustness(d: Rows, draws: int = 10_000) -> dict[str, Any]:
     _, index = np.unique(vector, return_inverse=True)
     out: dict[str, Any] = {}
     picks = np.random.default_rng(0).integers(0, index.max() + 1, (draws, index.max() + 1))
-    for other in ("base_bs", "base_iv"):
+    for other, name in ((b, n) for b in ("base_bs", "base_iv") for n in ("headline", "wings")):
         for o in OUTPUTS:
-            m = d.slices["headline"] & d.ok[o]
+            m = d.slices[name] & d.ok[o]
             diff = np.bincount(index[m], (d.err("final", o) - d.err(other, o))[m])
             base = np.bincount(index[m], d.err(other, o)[m])
             ratio = 1 + diff[picks].sum(1) / base[picks].sum(1)
-            out.setdefault(other, {})[o] = {
+            key = other if name == "headline" else f"{other}_wings"
+            out.setdefault(key, {})[o] = {
                 "trained_over_base": float(1 + diff.sum() / base.sum()),
                 "resampled_2p5_97p5": [float(v) for v in np.quantile(ratio, [0.025, 0.975])],
                 "share_of_draws_trained_lower": float((ratio < 1).mean()),
@@ -395,7 +471,7 @@ def _robustness(d: Rows, draws: int = 10_000) -> dict[str, Any]:
                 "vectors": diff.size,
             }
     inner = d.slices["headline"] & (d.x > -1.5) & d.ok["k_gamma"]
-    out["k_gamma_without_x_le_-1p5"] = [d.mae("final", "k_gamma", inner),
+    out["post_hoc_k_gamma_without_x_le_-1p5"] = [d.mae("final", "k_gamma", inner),
                                         d.mae("base_bs", "k_gamma", inner),
                                         d.mae("base_iv", "k_gamma", inner)]  # fmt: skip
     return out
@@ -550,6 +626,7 @@ def cmd_summarize() -> None:
         "bounds_headline_grid": _bounds(head),
         "dense_strike": _dense(dense),
         "where": _where(head),
+        "lbfgs_path": _path(head),
         "vector_resampling": _robustness(head),
         "scorecards_full_run": _cards(),
         "rows_vs_committed_evidence": _check_committed(head),
@@ -561,7 +638,14 @@ def cmd_summarize() -> None:
     EVIDENCE.write_text(text + "\n", encoding="utf-8")
     print(f"evidence: {EVIDENCE.stat().st_size} bytes")
     for key in evidence:
-        if key in ("where", "scorecards_full_run", "training", "label", "rules_commit"):
+        if key in (
+            "where",
+            "lbfgs_path",
+            "scorecards_full_run",
+            "training",
+            "label",
+            "rules_commit",
+        ):
             continue
         print(key, json.dumps(_round(evidence[key])))
     print("training", json.dumps(_round(evidence["training"])))
@@ -576,18 +660,14 @@ def cmd_summarize() -> None:
 # ----------------------------------------------------------------------------------- verify
 
 
-def cmd_verify() -> None:
-    """Second route for the verdict numbers: nothing from ``predict``, ``pde`` or ``scorecard``."""
-    table = _queries_and_labels("headline")
-    payload = torch.load(CHECKPOINTS["final"], map_location="cpu", weights_only=False)
+def _own_greeks(ckpt: Path, branch: torch.Tensor, trunk: torch.Tensor) -> np.ndarray:
+    """(u, Delta, K*Gamma) of a checkpoint by this script's own forward pass and autograd."""
+    payload = torch.load(ckpt, map_location="cpu", weights_only=False)
     model = DeepONet(DeepONetConfig(**payload["config"]["model"]))
     model.load_state_dict(payload["model"])
     model.eval()
-    branch = torch.tensor(table.select(BRANCH).to_numpy().copy())
-    trunk = torch.tensor(table.select(TRUNK).to_numpy().copy())
-    x, nu, tau, r = (table[c].to_numpy() for c in ("x", "nu", "tau", "r"))
-    out = np.empty((3, len(x)))
-    for i in range(0, len(x), 8192):
+    out = np.empty((3, len(trunk)))
+    for i in range(0, len(trunk), 8192):
         t = trunk[i : i + 8192].clone().requires_grad_()
         u = model(branch[i : i + 8192], t)
         (du,) = torch.autograd.grad(u.sum(), t, create_graph=True)
@@ -595,6 +675,16 @@ def cmd_verify() -> None:
         e = torch.exp(-t[:, 0].detach())
         ux, uxx = du[:, 0].detach(), d2u[:, 0]
         out[:, i : i + 8192] = torch.stack([u.detach(), e * ux, e * e * (uxx - ux)]).numpy()
+    return out
+
+
+def cmd_verify() -> None:
+    """Second route for the verdict numbers: nothing from ``predict``, ``pde`` or ``scorecard``."""
+    table = _queries_and_labels("headline")
+    branch = torch.tensor(table.select(BRANCH).to_numpy().copy())
+    trunk = torch.tensor(table.select(TRUNK).to_numpy().copy())
+    x, nu, tau, r = (table[c].to_numpy() for c in ("x", "nu", "tau", "r"))
+    out = _own_greeks(CHECKPOINTS["final"], branch, trunk)
 
     s = np.sqrt(nu * tau)
     d1 = (x + (r + nu / 2) * tau) / s
@@ -624,6 +714,14 @@ def cmd_verify() -> None:
             ratio = float(out[0][m].mean() / ref[m].mean())
             gaps.append(abs(ratio / stored["rule2_time_value_ratio"] - 1))
             print(f"time value ratio at x = 0: {ratio:.5f} on {int(m.sum())} rows")
+    path = json.loads(EVIDENCE.read_text(encoding="utf-8"))["lbfgs_path"]["by_lbfgs_iteration"]
+    ref = table["ref_k_gamma"].to_numpy()
+    ok = (table["st_k_gamma"].to_numpy() == "accepted") & (tau > 0)
+    for iteration in ("4250", "4750"):
+        kg = _own_greeks(_path_checkpoints()[iteration], branch, trunk)[2]
+        mine = float(np.abs(kg - ref)[ok].mean())
+        gaps.append(abs(mine / path[iteration]["k_gamma"] - 1))
+        print(f"k_gamma at L-BFGS {iteration}: {mine:.5e}")
     print(f"max relative gap to the evidence file (5 digits): {max(gaps):.1e}")
     if max(gaps) > 1e-4:
         raise RuntimeError("second route disagrees with the evidence")
@@ -631,7 +729,7 @@ def cmd_verify() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("stage", choices=("evals", "rows", "summarize", "verify"))
+    parser.add_argument("stage", choices=("evals", "rows", "path", "summarize", "verify"))
     parser.add_argument("--threads", type=int, default=5)
     args = parser.parse_args()
     torch.set_num_threads(args.threads)
@@ -639,6 +737,8 @@ def main() -> None:
         cmd_evals(args.threads)
     elif args.stage == "rows":
         cmd_rows()
+    elif args.stage == "path":
+        cmd_path(args.threads)
     elif args.stage == "summarize":
         cmd_summarize()
     else:

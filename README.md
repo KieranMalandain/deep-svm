@@ -36,7 +36,8 @@ v1.y diagnoses these errors one change at a time. v2 changes the network and has
 formulas. The [roadmap](docs/ROADMAP.md) gives steps and pass criteria; Kieran agreed its
 decisions on 2026-12-21. [Three seeds](docs/findings/seeds_2026-12.md) give the same picture. A
 first repair, a [Black–Scholes base under the network](docs/findings/v2b_production_2026-12.md), prices at the money
-correctly and beats its own base on average (one seed; it still breaks price bounds). [Project state](docs/PROJECT_STATE.md) has the current status, and the
+correctly and beats its own base on average (one seed; it still breaks price bounds). Its Gamma is only narrowly better than the base's,
+and only at the end of training. [Project state](docs/PROJECT_STATE.md) has the current status, and the
 [changelog](CHANGELOG.md) says how model versions and tags relate.
 
 ## Run a reference check

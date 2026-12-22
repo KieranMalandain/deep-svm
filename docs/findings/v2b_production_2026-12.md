@@ -8,7 +8,7 @@ run was scored. Numbers: [C01_evidence.json](../campaigns/2026-12-v1y/results/C0
 
 ## Answer
 
-**V2-B passes both rules at `final`.**
+**V2-B passes both rules at `final` on seed 17. That is the seed-17 screen; seeds 29 and 43 decide.**
 
 | Rule | Trained | Untrained √ν base | Verdict |
 | --- | ---: | ---: | --- |
@@ -18,15 +18,19 @@ run was scored. Numbers: [C01_evidence.json](../campaigns/2026-12-v1y/results/C0
 | 2. Time value at x = 0, τ > 0.05, mean model / mean label | 0.998 | (1.069) | inside 0.8 to 1.2 |
 | 2. Price MAE, \|x\| ≤ 0.05 | 5.26e-4 | 1.42e-2 | no higher |
 
-Under the rules this sends seeds 29 and 43 to training. Three things limit what it shows.
+Under the rules this sends seeds 29 and 43 to training. Four things limit what it shows.
 
-1. **The KΓ margin is narrow and one seed cannot settle it.** Resampling the 256 parameter vectors gives a
+1. **Rule 1 holds only at the last checkpoint.** It fails at all 20 saved checkpoints before `final`, on KΓ each time
+   ([the path](#the-path-rule-1-passes-only-at-the-last-checkpoint)). KΓ was 0.074 at iteration 4750 and is 0.058 at
+   5000, against the base's 0.060.
+2. **The KΓ margin is narrow and one seed cannot settle it.** Resampling the 256 parameter vectors gives a
    trained/base ratio of 0.94 to 1.02 (95%), and the model has the lower KΓ error on only 141 of the 256. Price and
    Delta are clear (255 and 249 vectors). Resampling says nothing about another training seed.
-2. **"Off the money" has a second reading that fails.** C01 and B10 name the *headline* averages, and that is the
+3. **"Off the money" has a second reading that fails.** C01 and B10 name the *headline* averages, and that is the
    verdict above. If it meant only rows away from the strike (the `wings` slice, |x| > 0.05), price (6.74e-4 against
-   2.91e-3) and Delta (3.60e-3 against 9.74e-3) still pass, but **KΓ fails: 0.0587 against 0.0548.**
-3. **Most rows got worse.** The trained model has the smaller error on only 36% of rows in price, 43% in Delta and 44%
+   2.91e-3) and Delta (3.60e-3 against 9.74e-3) still pass, but **KΓ fails: 0.0587 against 0.0548.** This failure is
+   firmer than the headline pass: the trained/base ratio is 1.071, with a resampled 95% range of 1.03 to 1.12.
+4. **Most rows got worse.** The trained model has the smaller error on only 36% of rows in price, 43% in Delta and 44%
    in KΓ (85% to 95% at the money). The averages fall because the large errors near the money shrink a great deal and
    the rows that were already exact pick up small ones.
 
@@ -46,9 +50,11 @@ Black–Scholes at w = θτ + (ν−θ)(1−e^{−κτ})/κ, with no training.
 | Run B (Eq. 10, seed 17) | 1.07e-2 | 5.02e-2 | 0.270 | 9.28e-2 | 0.304 |
 
 **Against the integrated-variance base V2-B wins four columns of five and loses KΓ** (1.76 times the base's error).
+On single rows it has the smaller error on only 32% (price), 38% (Delta) and 37% (KΓ).
 It is the first trained model here to beat that base on headline price and Delta. It does not beat it in the
 low-variance slice (ν ≤ 0.04): price 1.02e-3 against 6.1e-4, Delta 6.5e-3 against 3.8e-3, KΓ 0.116 against 0.041. The
-untrained first-order formula of [B13](../ROADMAP.md) (3.3e-4, 1.6e-3, 0.015) is still ahead on all three.
+untrained first-order formula of [B13](../ROADMAP.md) (3.3e-4, 1.6e-3, 0.015) is still ahead on all three (V2-B wins only
+at-the-money price against it).
 
 Largest single errors (price, Delta, KΓ): trained 0.014, 0.104, 3.24; √ν base 0.091, 0.319, 5.00; integrated-variance
 base 0.028, 0.118, 3.17.
@@ -67,8 +73,9 @@ the next step. Price MAE by moneyness, √ν base → trained:
 | KΓ, base | 0.0086 | 0.077 | 0.138 | 0.249 | 0.218 | 0.087 | 0.027 | 0.0027 | 0.00004 |
 | KΓ, trained | 0.231 | 0.072 | 0.068 | 0.067 | 0.042 | 0.025 | 0.0056 | 0.0009 | 0.00027 |
 
-**The trained price error is nearly flat, 5e-4 to 9e-4, wherever you look.** The base's error runs from 1e-17 to 2e-2.
-So the model helps wherever the base was worse than that floor and hurts wherever it was better.
+**The trained price error is nearly flat across x (5e-4 to 9e-4). It grows with maturity (1.4e-4 at τ ≤ 0.05 to 8.4e-4
+above 0.5) and is largest at low variance (1.02e-3 at ν ≤ 0.04).** The base's error runs from 1e-17 to 2e-2 over single
+cells. So the model helps wherever the base was worse than this floor and hurts wherever it was better.
 
 By maturity (all x), √ν base → trained:
 
@@ -81,7 +88,7 @@ By maturity (all x), √ν base → trained:
 Away from the strike, short maturities get worse: at τ ≤ 0.05 the base is almost exact there and the correction is not.
 
 By variance, price and Delta improve in every ν bin. **KΓ gets worse below ν = 0.14** (0.100 → 0.116 at ν ≤ 0.04,
-0.044 → 0.067 up to 0.14) and better above 0.27 (0.071 → 0.048).
+0.044 → 0.067 up to 0.14), slightly better from 0.14 to 0.27 (0.052 → 0.048) and better above 0.27 (0.071 → 0.048).
 
 By how good the base already was: on the 177,916 rows where its price error is below 1e-5 (43% of rows), the mean error
 goes from 8.0e-7 to 5.9e-4 and 0.1% of rows improve. On the 44,474 rows where it is above 0.01, it goes from 2.2e-2 to
@@ -92,6 +99,43 @@ and τ are the fairer evidence.) The evidence file has the crossed x × τ, x ×
 those rows, headline KΓ would be 0.033 against 0.067 for the √ν base and 0.038 for the integrated-variance base. This
 split was chosen after seeing the scores and changes no verdict. K·Γ = e^{−2x}(u_xx − u_x), so at x = −2 any curvature
 error is multiplied by about 55, and a price floor that looks harmless becomes a large Gamma error.
+
+## The path: rule 1 passes only at the last checkpoint
+
+Headline MAE at every saved checkpoint. Added after review; the rules name `final`, so this changes no verdict. The
+split of KΓ at x = −1.5 was **chosen after seeing the scores**.
+
+| L-BFGS iteration | Price | Delta | KΓ | KΓ, x ≤ −1.5 | KΓ, x > −1.5 | Price, ATM | Time value ratio | Loss | Rule 1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 0 (`adam_end`) | 5.67e-03 | 2.81e-02 | 0.2104 | 0.827 | 0.1193 | 2.49e-03 | 0.992 | 3.74e-03 | fail |
+| 250 | 5.79e-03 | 1.82e-02 | 0.1781 | 0.763 | 0.0916 | 2.36e-03 | 0.989 | 2.34e-03 | fail |
+| 500 | 4.81e-03 | 2.54e-02 | 0.4555 | 2.754 | 0.1159 | 2.08e-03 | 0.989 | 1.07e-03 | fail |
+| 750 | 3.11e-03 | 1.75e-02 | 0.2994 | 1.606 | 0.1063 | 1.90e-03 | 0.990 | 5.55e-04 | fail |
+| 1000 | 2.37e-03 | 1.65e-02 | 0.3160 | 1.748 | 0.1046 | 1.42e-03 | 0.998 | 3.33e-04 | fail |
+| 1250 | 2.03e-03 | 1.05e-02 | 0.1839 | 0.942 | 0.0718 | 1.32e-03 | 1.002 | 2.31e-04 | fail |
+| 1500 | 1.92e-03 | 1.04e-02 | 0.1595 | 0.761 | 0.0707 | 1.04e-03 | 1.003 | 1.70e-04 | fail |
+| 1750 | 1.47e-03 | 1.01e-02 | 0.2630 | 1.603 | 0.0650 | 7.40e-04 | 1.000 | 1.39e-04 | fail |
+| 2000 | 1.31e-03 | 7.91e-03 | 0.1806 | 1.015 | 0.0574 | 7.59e-04 | 0.999 | 1.17e-04 | fail |
+| 2250 | 1.29e-03 | 8.34e-03 | 0.2099 | 1.246 | 0.0568 | 7.75e-04 | 0.998 | 1.03e-04 | fail |
+| 2500 | 1.15e-03 | 6.86e-03 | 0.1502 | 0.787 | 0.0561 | 7.39e-04 | 0.999 | 8.98e-05 | fail |
+| 2750 | 1.15e-03 | 6.72e-03 | 0.1163 | 0.565 | 0.0500 | 7.20e-04 | 0.998 | 8.00e-05 | fail |
+| 3000 | 1.18e-03 | 6.47e-03 | 0.1116 | 0.548 | 0.0471 | 8.00e-04 | 0.996 | 7.20e-05 | fail |
+| 3250 | 1.07e-03 | 4.99e-03 | 0.0903 | 0.419 | 0.0417 | 8.20e-04 | 0.995 | 6.48e-05 | fail |
+| 3500 | 9.47e-04 | 4.78e-03 | 0.0948 | 0.454 | 0.0417 | 7.05e-04 | 0.996 | 5.97e-05 | fail |
+| 3750 | 8.79e-04 | 5.11e-03 | 0.1154 | 0.609 | 0.0424 | 6.97e-04 | 0.996 | 5.50e-05 | fail |
+| 4000 | 8.75e-04 | 5.54e-03 | 0.1341 | 0.746 | 0.0437 | 7.37e-04 | 0.995 | 5.14e-05 | fail |
+| 4250 | 9.07e-04 | 6.44e-03 | 0.1599 | 0.953 | 0.0428 | 7.22e-04 | 0.996 | 4.79e-05 | fail |
+| 4500 | 7.86e-04 | 4.97e-03 | 0.1056 | 0.548 | 0.0401 | 6.17e-04 | 0.997 | 4.46e-05 | fail |
+| 4750 | 7.35e-04 | 4.77e-03 | 0.0742 | 0.303 | 0.0404 | 5.19e-04 | 0.998 | 4.16e-05 | fail |
+| 5000 (`final`) | 6.70e-04 | 3.63e-03 | 0.0582 | 0.231 | 0.0327 | 5.26e-04 | 0.998 | 3.91e-05 | pass |
+| √ν base | 3.25e-03 | 1.01e-02 | 0.0597 | 0.0086 | 0.0672 | 1.42e-02 | 1.069 | | |
+
+- **Rule 1 fails at all 20 checkpoints before `final`, on KΓ every time.** Price is below the base from iteration 750
+  and Delta from 2000, and both stay there. Rule 2 holds at all 21.
+- **KΓ swings while the loss falls at every step:** 0.090 at 3250, 0.160 at 4250, 0.074 at 4750, 0.058 at 5000. The
+  swings are almost all at x ≤ −1.5 (0.30 to 0.95 over that range, against 0.040 to 0.044 for the other rows).
+- So the 2.5% KΓ margin is a property of where the run stopped as much as of the model. Another iteration count could
+  give the other verdict.
 
 ## Against run B, seed 17
 
@@ -115,14 +159,15 @@ against 6.4e-4, Delta 8e-5 against 4.9e-3, KΓ 4e-4 against 0.115.
 | Pilot `final` (500 L-BFGS) | 4.68e-3 | 2.03e-2 | 0.303 | 1.97e-3 | 0.990 |
 | Full `final` (5,000 L-BFGS) | 6.70e-4 | 3.63e-3 | 0.0582 | 5.26e-4 | 0.998 |
 
-**Ten times more L-BFGS helped a lot:** price 7 times lower, Delta 5.6 times, KΓ 5.2 times. The pilot's conclusion that
-training makes this model worse than its base off the money was a result of stopping early. This differs from Eq. 10,
-where the same extension moved no scorecard average by more than 6%. KΓ rose between `adam_end` and iteration 500
-before it fell.
+**Ten times more L-BFGS helped a lot:** price 7 times lower, Delta 5.6 times, KΓ 5.2 times. This differs from Eq. 10,
+where the same extension moved no scorecard average by more than 6%. The pilot found training made this model worse
+than its base off the money. **For price and Delta that was a result of stopping early. For KΓ it was not:** KΓ was
+still worse than the base at iteration 4750, and it did not fall steadily on the way (see the path above).
 
-The pilot ran on the Mac CPU and the full run on CUDA. The difference is small here: at Adam end their losses and
-headline errors agree to the five digits recorded, and at L-BFGS iteration 500 the losses are 1.054e-3 (CPU) and
-1.072e-3 (CUDA).
+The pilot ran on the Mac CPU and the full run on CUDA. At Adam end their losses and headline errors agree to the five
+digits recorded. At L-BFGS iteration 500 the losses are still close (1.054e-3 CPU, 1.072e-3 CUDA) and so is price
+(4.68e-3, 4.81e-3), but **KΓ is 0.303 against 0.455** and Delta 2.0e-2 against 2.5e-2. KΓ is that sensitive to the
+trajectory.
 
 ## Loss
 
@@ -164,6 +209,7 @@ cannot fail for a smooth base, so the proportionality is the evidence).
 
 ## Limits
 
+- **The KΓ verdict depends on the stopping point.** It passes at iteration 5000 and at no earlier saved checkpoint.
 - **One seed.** Seeds 29 and 43 are not trained. Run B's errors moved under 0.6% between seeds; nothing says the same
   holds for this base and head, and the KΓ margin is 2.5%.
 - Trained on CUDA, scored on the Mac. Nothing here claims equal bits across platforms.
@@ -177,12 +223,13 @@ cannot fail for a smooth base, so the proportionality is the evidence).
   for the base) reproduces the verdict numbers to the five digits stored.
 - Recomputed rows for run B, the pilot and both untrained bases match the committed B05, B05M and B13 scorecards (30
   comparisons, largest relative gap 4e-5).
+- `verify` also recomputes KΓ at iterations 4250 and 4750 by the second route.
 
 ## Reproduce
 
 From the repository root with the labels in `data/`, and the runs in `~/deep-svm-runs` (read only). At most 5 threads,
-about 3 minutes.
+about 5 minutes.
 
 ```bash
-for s in evals rows summarize verify; do uv run python scripts/probe_v2b_production.py $s; done
+for s in evals rows path summarize verify; do uv run python scripts/probe_v2b_production.py $s; done
 ```
