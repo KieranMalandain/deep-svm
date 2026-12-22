@@ -15,7 +15,7 @@ reviews and merges tasks into this epic ([Q-C01](QUESTIONS.md)). Kieran merges t
 | [C01](tasks/C01.md) | **Score V2-B** (roadmap v1.3, already trained) by rules fixed first | Merged after Opus review. Passes the seed-17 screen; Gamma only at the last checkpoint |
 | [C02](tasks/C02.md) | **Integrated-variance base** (roadmap v1.4): model option and training config | Merged after Opus review |
 | [C03](tasks/C03.md) | **Scope the problem after Heston**: reading and a recommendation, no training | Merged after Opus review. Advice waits for Kieran ([Q-C02](QUESTIONS.md)) |
-| [C04](tasks/C04.md) | **Prepare the next Colab session**: V2-B seed configs, driver settings, tag `v1.4.0rc1` | In progress |
+| [C04](tasks/C04.md) | **Prepare the next Colab session**: V2-B seed configs, driver settings, tag `v1.4.0rc1` | Merged. Waits for Kieran's tag |
 | [C05](tasks/C05.md) | **Score v1.4 and V2-B's seeds** by rules fixed before training | Waits for the runs |
 
 Next, once C04 is merged and Kieran tags it: one Colab session with three runs, in this order: v1.4 seed 17, then
