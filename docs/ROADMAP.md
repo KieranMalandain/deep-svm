@@ -2,7 +2,8 @@
 
 21 December 2026. Order of work (Kieran): rebuild v1.0.0 faithfully, errors included; diagnose those
 errors in v1.y.z; then improve the architecture in v2.y.z. Step numbers, criteria and the v1/v2 boundary are
-B13's **proposals**; Kieran decides section 6. These are model versions, not repository tags.
+B13's **proposals**; Kieran decides section 6. These are model versions; the
+[changelog header](../CHANGELOG.md) says how they relate to tags.
 Sources: [findings](findings/), [related work](findings/related_work_2026-12.md) and [B13 evidence](campaigns/2026-12-phase-b/results/B13_evidence.json).
 
 **In brief**
@@ -25,8 +26,8 @@ Sources: [findings](findings/), [related work](findings/related_work_2026-12.md)
 
 - At the strike it keeps about 9% of the true time value: 0.0104 against 0.1198.
 - Delta jumps by exactly 1 at the strike, for any weights.
-- KΓ barely beats predicting zero.
-- Ten times more L-BFGS cut the loss 4–5 times and moved no slice's average error by more than 6%.
+- KΓ barely beats predicting zero, and is 5% worse than it at the money.
+- Ten times more L-BFGS cut the loss 3.7–5.3 times and moved no slice's average error by more than 6%.
 
 **Why.** The payoff's kink puts a point source, (ν/2)δ(x), into the equation. Automatic differentiation
 never sees it, so the loss admits smooth, wrong, near-zero-loss solutions. The trained models sit close to

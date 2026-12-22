@@ -27,14 +27,15 @@ Work the Mac can do runs here, on CPU in float64. Mac results are **pilot** resu
 them so, and never present them as the Phase B baseline. Pilot outputs go to `~/deep-svm-runs/`,
 outside the iCloud-synced `~/Documents`.
 
-**Tags.** `v0.3.0rc1` (`15e9e2b`) and `v0.3.0rc2` (`636b883`) are pre-release pins on this epic,
-tagged by Kieran (build guide §16.5, step 4). `v0.3.0` is tagged on `main` at Gate B. Production
-runs cite the tag they ran from.
+**Tags.** `v0.3.0rc1` (`15e9e2b`), `rc2` (`636b883`), `rc3` (`133f772`) and `rc4` (`553dda4`) are
+pre-release pins on this epic, tagged by Kieran (build guide §16.5, step 4). The epic releases as
+`v1.0.0`, tagged on `main`; there is no `v0.3.0`. Production runs cite the tag they ran from. The
+[changelog header](../../../CHANGELOG.md) says how model versions and tags relate.
 
 **Order of work (Kieran, 2026-12-21).** First confirm a faithful rebuild of DeepSVM v1.0.0, errors
-included (run R; B11). Then diagnose the errors through v1.y.z. Then architecture improvements as
-v2.y.z. The V2 results so far (B05M, and the V2-B run on Colab) are exploratory and are parked until
-the first step is done. These are model versions; the `v0.x` tags version this repository.
+included (run R; B11: faithful with listed exceptions on seed 17). Then diagnose the errors through
+v1.y.z. Then architecture improvements as v2.y.z. The V2 results so far (B05M, and the V2-B run on
+Colab) are exploratory and are parked until the release.
 
 Status comes from git: merge SHAs below are from `git log --merges` on this epic.
 
@@ -49,7 +50,7 @@ Status comes from git: merge SHAs below are from `git log --merges` on this epic
 | [B08](tasks/B08.md) | **Docs and repo-state sync** before Colab production | Merged (`2d82946`) |
 | [B09](tasks/B09.md) | **Unattended Colab training driver** · Drive mount in its own cell, whole run directory copied to Drive and sha256-verified, then `runtime.unassign()`; seed 29/43 configs; Mac fetch | Merged (`a7e0b58`); first tag with it: `v0.3.0rc3` |
 | [B10](tasks/B10.md) | **Full-length V2-B config** (Q-B03 answered: add one run) and the driver's uv-path fix | Merged (`0610be3`); first tag with it: `v0.3.0rc4` |
-| [B05](tasks/B05.md) | **Seed 17, R and B, on Colab** (`v0.3.0rc3`), then evaluation on the Mac | Merged (`9810b98`) after Opus review. R ≈ B (expected: both pinned to c_b); ATM shortfall unchanged at full length |
+| [B05](tasks/B05.md) | **Seed 17, R and B, on Colab** (`v0.3.0rc3`), then evaluation on the Mac | Merged (`9810b98`) after Opus review. R ≈ B (both sit close to c_b); ATM shortfall unchanged at full length |
 | [B05M](tasks/B05M.md) | **V2 pilot evaluation (Q-B02 test)** · five-arm comparison (Eq. 10 B, ctl, V2-A ε 0.10/0.30, V2-B) by τ band and ν, bounds, Delta near the strike | Merged (`b5c91b3`) after Opus review; raised Q-B03 |
 | [B11](tasks/B11.md) | **v1.0.0 fidelity check** · original Fig. 2–4 network curves against our R, with criteria fixed in advance | Merged. Faithful with listed exceptions (seed 17) |
 | [B12](tasks/B12.md) | **External check of the c_b trap** · predict the errors an independent group measured on their DeepSVM rebuild | Merged. Supported, but other smooth ramps also pass |
