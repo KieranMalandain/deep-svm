@@ -38,6 +38,13 @@ The helpers are duplicated from ``scripts/probe_pilot_eval.py`` (B03) and
 imported (guide 4.1), and the earlier tasks' outputs must not change. ``predict`` is the
 function ``run.py eval`` calls, so the recomputed rows agree with the scorecards (checked in
 ``summarize``).
+
+Seeds 29 and 43 (B14) use the same stages with ``--seed N``: the run directories are
+``baseline_{r,b}_sN``, everything (the evidence JSON included) goes to ``data/b14_eval/sN/`` and
+nothing is compared with the pilot, which exists for seed 17 only. ``--only R`` or ``--only B``
+limits ``collect``, ``evals``, ``jumps``, ``rows`` and ``regen-figure`` to one run so that the
+two can be evaluated at the same time (set ``OMP_NUM_THREADS``; the total stays at 8 or below).
+Without ``--seed`` the script does what it did for B05.
 """
 
 from __future__ import annotations
@@ -83,10 +90,26 @@ OFFX_BANDS = (
 )
 NEG_KG_VECTORS = ("v213", "v137", "v167", "v097", "v070")
 RAR_STEPS = tuple(range(500, 10001, 500))
+SEED = 17
+HAS_PILOT = True  # the B03 pilot is seed 17
 LABEL = (
     "PRODUCTION (seed 17, CUDA-trained on a Colab A100, Mac-evaluated on CPU float64, "
     "full 5,000-iteration L-BFGS): one seed"
 )
+
+
+def _use_seed(seed: int) -> None:
+    """Point every path, name list and label at seed ``seed`` (B14); 17 changes nothing."""
+    global SEED, HAS_PILOT, EVAL, EVIDENCE, RUN_DIR, NAMES, STRESS_ORDER, LABEL
+    if seed == 17:
+        return
+    SEED, HAS_PILOT = seed, False
+    EVAL = ROOT / f"data/b14_eval/s{seed}"
+    EVIDENCE = EVAL / "evidence.json"
+    RUN_DIR = {run: f"{name}_s{seed}" for run, name in RUN_DIR.items()}
+    NAMES = PROD_NAMES
+    STRESS_ORDER = ("R_final", "B_final", "R_adam_end", "B_adam_end")
+    LABEL = LABEL.replace("seed 17", f"seed {seed}")
 
 
 def _ckpt(prod: Path, run: str, stage: str) -> Path:
@@ -346,7 +369,8 @@ def _stress_stage(prod: Path, pilot: Path, force: bool) -> None:
         }
     )
     jobs = [(f"{r}_{s}", _ckpt(prod, r, s)) for r in RUNS for s in STAGES]
-    jobs += [(f"pilot_{r}_final", pilot / r / "ckpt_final.pt") for r in RUNS]
+    if HAS_PILOT:
+        jobs += [(f"pilot_{r}_final", pilot / r / "ckpt_final.pt") for r in RUNS]
     frame = base
     for name, ckpt in jobs:
         model, _ = model_from_checkpoint(ckpt)
@@ -812,7 +836,7 @@ def _discounted_breach_split() -> dict[str, Any]:
     are checked on the same rows (they satisfy the bound to 1e-13, B05M).
     """
     out: dict[str, Any] = {}
-    for name in ("R_final", "B_final", "pilot_R_final", "pilot_B_final"):
+    for name in [n for n in NAMES if n.endswith("_final")]:
         d = _rows(name).filter(pl.col("p_u").is_finite())
         d = d.with_columns(
             (pl.col("x").exp() - (-pl.col("r") * pl.col("tau")).exp()).alias("lo"),
@@ -879,7 +903,7 @@ def _consistency(cards: dict[str, Any], b03: dict[str, Any]) -> dict[str, Any]:
     for name in PROD_NAMES:
         run, stage = name.split("_", 1)
         jobs += [(name, f"{run}/{stage}/{g}", g, cards) for g in GRIDS]
-    for run in RUNS:
+    for run in RUNS if HAS_PILOT else ():
         jobs.append((f"pilot_{run}_final", f"{run}/final/headline", "headline", b03["scorecards"]))
     for name, key, grid, source in jobs:
         d = _rows(name, grid)
@@ -1167,6 +1191,17 @@ def _cost() -> dict[str, Any]:
             "B": 9.59 * 37.4 / 60.0,
         },
     }
+    if not HAS_PILOT:  # the rc4 session trained five runs; the units are not split by run
+        units = {
+            "source": units["source"],
+            "balance_before": 584.68,
+            "balance_after": 553.52,
+            "session_units": 584.68 - 553.52,
+            "rate_units_per_hour_A100": 9.59,
+            "session_run_minutes": {
+                "b_bs": 44.1, "r_s29": 37.5, "b_s29": 36.9, "r_s43": 36.9, "b_s43": 37.0
+            },
+        }  # fmt: skip
     return {
         "measured": measured,
         "b06c_forecast": b06c,
@@ -1406,7 +1441,7 @@ def _neg_gamma_by_band() -> dict[str, Any]:
         ("0.5<|x|<=1", (pl.col("x").abs() > 0.5) & (pl.col("x").abs() <= 1.0)),
         ("|x|>1", pl.col("x").abs() > 1.0),
     )
-    for name in ("R_final", "B_final", "pilot_R_final", "pilot_B_final"):
+    for name in [n for n in NAMES if n.endswith("_final")]:
         d = _rows(name).filter((pl.col("tau") > 0) & (pl.col("st_k_gamma") == "accepted"))
         per: dict[str, Any] = {}
         for bname, m in bands:
@@ -1530,7 +1565,6 @@ def cmd_summarize() -> None:
         "discounted_bound_breach_split": _discounted_breach_split(),
         "deep_left_wing_price_error": _deep_left_wing(),
         "worst_price_rows_headline": {n: _worst_rows(n) for n in NAMES},
-        "pilot_vs_production": _pilot_vs_production(cards, b03),
         "stress_b02_points": _stress(),
         "stress_slide8": _slide8_summary(),
         "regen_with_figure": _regen_figure_summary(),
@@ -1539,10 +1573,12 @@ def cmd_summarize() -> None:
         "c_b_off_x0": _offx_summary(),
         "kgamma_jump_at_strike": _read_json(EVAL / "kgamma_jump.json"),
         "negative_gamma_by_abs_x": _neg_gamma_by_band(),
-        "a1_adam_end_pilot_vs_production": _a1_pilot_vs_production(b03),
         "training_record": _training_record(),
         "cost": _cost(),
     }
+    if HAS_PILOT:
+        evidence["pilot_vs_production"] = _pilot_vs_production(cards, b03)
+        evidence["a1_adam_end_pilot_vs_production"] = _a1_pilot_vs_production(b03)
     _write_json(EVIDENCE, evidence, compact=True)  # the size budget is about 200 KB
     print(f"wrote {EVIDENCE.relative_to(ROOT)} ({EVIDENCE.stat().st_size / 1024:.0f} KB)")
 
@@ -2141,6 +2177,7 @@ def cmd_tables() -> None:
 
 
 def main() -> None:
+    global RUNS
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument(
         "stage",
@@ -2159,11 +2196,22 @@ def main() -> None:
     p.add_argument("--prod-dir", type=Path, help="~/deep-svm-runs/colab/v0.3.0rc3 (read-only)")
     p.add_argument("--pilot-dir", type=Path, help="data/b01_pilot of the main checkout (read-only)")
     p.add_argument("--force", action="store_true", help="recompute outputs that already exist")
+    p.add_argument("--seed", type=int, default=17, help="17 (B05), 29 or 43 (B14)")
+    p.add_argument("--only", choices=RUNS, help="limit a per-run stage to R or B")
     args = p.parse_args()
+    _use_seed(args.seed)
+    if args.only:
+        if args.stage not in ("collect", "evals", "jumps", "rows", "regen-figure"):
+            p.error(f"--only does not apply to {args.stage}")
+        RUNS = (args.only,)
+    if args.stage == "tables" and not HAS_PILOT:
+        p.error("tables is for seed 17; use scripts/probe_seed_summary.py")
+    if args.stage == "pilot-rows" and not HAS_PILOT:
+        p.error("the pilot is seed 17 only")
     needs_prod = ("collect", "evals", "jumps", "rows", "extras", "regen-figure")
     if args.stage in needs_prod and args.prod_dir is None:
         p.error(f"{args.stage} needs --prod-dir")
-    if args.stage in ("pilot-rows", "extras") and args.pilot_dir is None:
+    if args.stage in ("pilot-rows", "extras") and args.pilot_dir is None and HAS_PILOT:
         p.error(f"{args.stage} needs --pilot-dir")
     if args.stage == "collect":
         cmd_collect(args.prod_dir)
