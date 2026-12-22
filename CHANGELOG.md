@@ -20,7 +20,8 @@ affected by a MAJOR change and what they must do.
 
 - **Model option.** C02: `model.base: integrated_variance` (roadmap v1.4) is Black–Scholes at the total variance
   θτ + (ν − θ)(1 − e^{−κτ})/κ, the exact Heston price at zero vol-of-vol, under the same signed τ·(b·t) head as
-  `black_scholes`. Its residual holds only the correlation and vol-of-vol terms. `config/baseline_b_iv.yaml` is
+  `black_scholes`. Its residual holds only the correlation and vol-of-vol terms. The base is published prior art
+  ([PIRanNN](https://arxiv.org/abs/2611.19792)), not ours. `config/baseline_b_iv.yaml` is
   `baseline_b_bs.yaml` with that base and nothing else changed (seed 17; not trained yet). Every other base is
   unchanged bit for bit and every existing config keeps its fingerprint.
 

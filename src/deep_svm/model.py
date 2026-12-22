@@ -25,7 +25,7 @@ shows up in the pointwise residual instead of hiding in a kink
 (docs/findings/mac_pilot_2026-12-20.md section 8). Every base returns the exact payoff at tau = 0.
 C02 adds ``integrated_variance``, the exact Heston price at zero vol-of-vol. ``black_scholes`` holds
 the variance at nu, which leaves a mean-reversion term in the residual; this base leaves only the
-two sigma terms.
+two sigma terms. It is published prior art (PIRanNN, arXiv:2611.19792), not ours.
 
 The default dtype is float64 because the derivative gates compare second
 derivatives against analytic identities to ~1e-12. Training precision is a

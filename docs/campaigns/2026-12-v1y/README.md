@@ -12,11 +12,14 @@ reviews and merges tasks into this epic ([Q-C01](QUESTIONS.md)). Kieran merges t
 
 | Task | Deliverable | Status |
 | --- | --- | --- |
-| [C01](tasks/C01.md) | **Score V2-B** (roadmap v1.3, already trained) by rules fixed first | In progress |
-| [C02](tasks/C02.md) | **Integrated-variance base** (roadmap v1.4): model option and training config | In progress |
-| [C03](tasks/C03.md) | **Scope the problem after Heston**: reading and a recommendation, no training | In progress |
+| [C01](tasks/C01.md) | **Score V2-B** (roadmap v1.3, already trained) by rules fixed first | Reviewed; text fixes in progress |
+| [C02](tasks/C02.md) | **Integrated-variance base** (roadmap v1.4): model option and training config | Merged after Opus review |
+| [C03](tasks/C03.md) | **Scope the problem after Heston**: reading and a recommendation, no training | Reviewed; text fixes in progress |
+| [C04](tasks/C04.md) | **Prepare the next Colab session**: V2-B seed configs, driver settings, tag `v1.4.0rc1` | In progress |
+| [C05](tasks/C05.md) | **Score v1.4 and V2-B's seeds** by rules fixed before training | Waits for the runs |
 
-Next, once C02 is merged and a tag is pinned: train v1.4 on seed 17 (about 6 units). Seeds 29 and 43 follow only
-if it beats its own untrained base.
+Next, once C04 is merged and Kieran tags it: one Colab session with three runs, in this order: v1.4 seed 17, then
+V2-B seeds 29 and 43 (which are also v1.4's parent seeds). V2-B took 44 minutes on seed 17, so allow about 2 h 15 min
+and 21 units. v1.4's own seeds 29 and 43 follow only if it beats its untrained base on seed 17.
 
 Never open, price, inspect or regenerate `sealed_inputs`.
