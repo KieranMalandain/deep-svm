@@ -13,6 +13,7 @@ and decisions are in the **[roadmap](ROADMAP.md)** (`Q-B04`, answered 2026-12-21
    scored. The changelog and PR drafts mark what waits on them.
 3. Gate B: conditions 1 to 3 have seed-17 evidence (B05); seeds and freezing B remain.
 4. Start the v1.y ladder after the v1.0.0 release (`Q-B04` is answered: all seven recommendations accepted).
+5. Also after the release: scope the problem that follows Heston (roadmap section 5). No training yet.
 
 Production runs on a **Colab A100** from a pinned tag, about 37 min and 6 compute units per run. Labels
 never leave the Mac, so scoring happens there. Bouchet stays an unreachable option. Open: **Q-B01**

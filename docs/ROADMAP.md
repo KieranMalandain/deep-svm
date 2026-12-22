@@ -166,7 +166,11 @@ Proposed targets, beyond section 4:
 - **Speed.** Compare at equal accuracy with a tuned, batched Fourier pricer. Not measured yet.
 - **Hedging and calibration.** Claim neither without a direct test: better Greeks did not reliably improve
   hedging in [Loh and Joshi](findings/related_work_2026-12.md#the-two-papers-that-motivated-this-work).
-- **Next model.** Follow v2.0.0 with one that has no fast exact pricer, such as rough volatility.
+- **Next problem.** Follow v2.0.0 with one that has no fast exact pricer, is solved many times, and takes a curve or
+  surface as input. To be scoped after the v1.0.0 release (Kieran, 2026-12-21), before any training. First candidate:
+  American options on futures or spreads with seasonal stochastic volatility; then storage and swing contracts. The
+  scoping must check prior work, set the baselines (simulation, grid solver, a network trained on solver prices) and
+  say what result would rule the idea out. Public data and models only.
 
 Keep `sealed_inputs` closed until candidates are frozen.
 
