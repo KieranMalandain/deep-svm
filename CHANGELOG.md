@@ -16,6 +16,12 @@ a downstream reader relies on (a public API, the published schema, a CLI command
 or flag, an exit code); MINOR for additions; PATCH for fixes. Say who is
 affected by a MAJOR change and what they must do.
 
+## Unreleased
+
+- **Tooling.** C06: the Colab training driver also runs on a G4 (RTX PRO 6000) when no A100 is free (`ALLOWED_GPUS` in
+  CELL 2); it prints the float64 rate and a projected run time, and records the GPU in `DONE`, with `mixed_hardware`
+  for a run resumed on another model. L4 and T4 are still refused. Paste it from the branch: the tag is unchanged.
+
 ## 1.4.0rc1 · pre-release on `epic/v1y` (2026-12-22)
 
 The pin for the next Colab session: model step v1.4 (seed 17) and V2-B at seeds 29 and 43. **Why this number:**

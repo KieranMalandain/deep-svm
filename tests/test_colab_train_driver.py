@@ -228,6 +228,9 @@ class FakeHooks:
     def gpu_name(self):
         return self.gpu
 
+    def fp64_rate(self, repo):
+        return 1.9
+
     def setup(self, tag, log):
         return self.repo, "c" * 40
 
@@ -623,3 +626,108 @@ def test_setup_does_not_reinstall_uv_found_on_path(tmp_path: Path, monkeypatch):
         "astral.sh" in c for c in _setup_with_fake_sh(tmp_path / "a", monkeypatch, uv_dir)
     )
     assert any("astral.sh" in c for c in _setup_with_fake_sh(tmp_path / "b", monkeypatch, None))
+
+
+# ------------------------------------------------------------------------------- C06: the G4
+
+A100 = "NVIDIA A100-SXM4-40GB"
+G4 = "NVIDIA RTX PRO 6000 Blackwell Server Edition"
+
+
+@pytest.mark.parametrize(
+    "gpu", [A100, "NVIDIA A100-SXM4-80GB", "NVIDIA H100 80GB HBM3", G4, G4.lower()]
+)
+def test_allowed_gpus_train(tmp_path: Path, gpu):
+    h = FakeHooks(tmp_path, gpu=gpu)
+    out, drive = _go(tmp_path, h)
+    assert h.trained == ["baseline_r", "baseline_b"] and out == "unassigned"
+    done = json.loads((drive / "baseline_r" / "DONE").read_text())
+    assert done["gpu"] == done["gpu_started"] == gpu and done["mixed_hardware"] is False
+    log = (tmp_path / "local/_session/driver.log").read_text()
+    assert "1.90 TFLOPS" in log and "MIXED" not in log
+    assert gpu in (drive / "_session" / "fp64_rate.txt").read_text()
+
+
+@pytest.mark.parametrize(
+    "gpu",
+    [
+        "Tesla T4",
+        "NVIDIA L4",
+        "Quadro RTX 6000",
+        "NVIDIA RTX 6000 Ada Generation",
+        "Tesla V100",
+        "",
+    ],
+)
+def test_refused_gpus_never_clone_or_train_and_are_told_what_to_pick(tmp_path: Path, gpu):
+    assert D.ALLOWED_GPUS == ["A100", "H100", "RTX PRO 6000"] == list(D.DEFAULT_ALLOWED_GPUS)
+    h = FakeHooks(tmp_path, gpu=gpu)
+    h.setup = lambda *a: pytest.fail("cloned on a refused GPU")  # type: ignore[method-assign]
+    out, drive = _go(tmp_path, h)
+    assert h.trained == [] and out == "unassigned" and h.events == ["flush", "unassign"]
+    log = (drive / "_session" / "driver.log").read_text()
+    assert "G4 GPU" in log and "A100 GPU" in log and "1/64" not in log
+
+
+def test_cell_2_list_is_what_cell_3_checks(tmp_path: Path):
+    h = FakeHooks(tmp_path, gpu=G4)
+    _go(tmp_path, h, allowed_gpus=["A100"])
+    assert h.trained == []
+    assert 'allowed_gpus=globals().get("ALLOWED_GPUS")' in SCRIPT.read_text()
+
+
+def test_a_failed_timing_does_not_stop_training(tmp_path: Path):
+    h = FakeHooks(tmp_path)
+    h.fp64_rate = lambda repo: (_ for _ in ()).throw(RuntimeError("no cuda"))  # type: ignore[method-assign]
+    out, _ = _go(tmp_path, h)
+    assert h.trained == ["baseline_r", "baseline_b"] and out == "unassigned"
+    assert "float64 timing failed" in (tmp_path / "local/_session/driver.log").read_text()
+
+
+@pytest.mark.parametrize("second", [G4, A100])
+def test_a_resume_on_another_gpu_is_logged_and_recorded(tmp_path: Path, second):
+    import shutil
+
+    first = FakeHooks(tmp_path, gpu=A100)
+
+    def lost(repo, cfg, out, chunk, log):
+        (Path(out) / "ckpt_latest.pt").write_bytes(b"half")
+        raise KeyboardInterrupt
+
+    first.train = lost  # type: ignore[method-assign]
+    _go(tmp_path, first)
+    shutil.rmtree(tmp_path / "local")
+    out, drive = _go(tmp_path, FakeHooks(tmp_path, gpu=second))
+    done = json.loads((drive / "baseline_r" / "DONE").read_text())
+    assert out == "unassigned" and done["gpu_started"] == A100 and done["gpu"] == second
+    assert done["mixed_hardware"] is (second != A100)
+    log = (tmp_path / "local/_session/driver.log").read_text()
+    assert ("baseline_r: MIXED HARDWARE" in log) is (second != A100)
+    assert "baseline_b: MIXED" not in log  # B started fresh on the second GPU
+    assert not (tmp_path / "local/baseline_r/HARDWARE.json").exists()
+
+
+def test_projection_is_said_once_from_one_whole_segment():
+    def lines(gpu):
+        p = D.Projection(gpu, start=0.0)
+        assert p.feed("adam 10000/10000 loss=1", 500.0) is None
+        assert p.feed("lbfgs iter 250/5000 closures=267", 700.0) is None
+        said = p.feed("lbfgs iter 500/5000 closures=539", 880.0)  # 180 s per 250 iterations
+        assert p.feed("lbfgs iter 750/5000 closures=800", 1060.0) is None
+        return said
+
+    # 880 s so far plus 18 segments of 180 s = 4120 s
+    assert "about 1.1 h (about 11.0 units at 9.59 units/h)" in lines(A100)
+    assert "about 1.1 h (units: rate not measured" in lines(G4)
+
+
+def test_the_real_train_hook_prints_the_projection_and_keeps_the_log(tmp_path: Path, monkeypatch):
+    out_lines = ["lbfgs iter 250/5000 x\n", "lbfgs iter 500/5000 x\n", "lbfgs iter 750/5000 x\n"]
+    proc = types.SimpleNamespace(stdout=iter(out_lines), wait=lambda: 0)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: proc)
+    said: list[str] = []
+    h = D.ColabHooks(work=tmp_path / "w")
+    h.gpu = G4
+    assert h.train(tmp_path, "config/a.yaml", tmp_path / "out", 1, said.append) == 0
+    assert sum("a: projection for this run" in m for m in said) == 1
+    assert (tmp_path / "out" / "train.log").read_text() == "".join(out_lines)

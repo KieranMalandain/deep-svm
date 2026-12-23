@@ -1,5 +1,5 @@
 # ruff: noqa: E501  (a paste-into-notebook script: long banner/table lines are deliberate)
-"""B09: unattended Phase B training on a browser Colab A100: everything on Drive, then the VM ends itself.
+"""B09: unattended Phase B training on a browser Colab A100 or G4: everything on Drive, then the VM ends itself.
 
 KEEP THE BROWSER TAB OPEN. Colab Pro does not guarantee that a notebook keeps executing with the tab
 closed or the laptop asleep. Start it, approve the Drive mount, keep the tab open, and walk away from the
@@ -7,20 +7,21 @@ SCREEN (not from the tab). If the tab or the runtime does die, see "AFTER A DISC
 
 WHY THIS EXISTS. The `colab` CLI cannot allocate an A100 (google-colab-cli issues #273, #282, #292) but the web UI can, so this is
 a paste-in script, like `scripts/colab_preflight_notebook.py` (proven on a browser A100 at v0.3.0rc2). It is plain
-Python (subprocess), so `python -m py_compile` passes. Set the runtime type to **A100 GPU** first.
+Python (subprocess), so `python -m py_compile` passes. Set the runtime type to **A100 GPU** first; if Colab has none free,
+**G4 GPU** (RTX PRO 6000 Blackwell). L4 and T4 are refused: their float64 rate is a quarter or less of the G4's.
 
 HOW. Paste each block between the `# ===== CELL n` banners into its own notebook cell, in order:
 
   CELL 1  Drive mount ALONE (you approve it here, interactively), then a writable check.
-  CELL 2  Settings you edit by hand: TAG, RUNS, DRIVE_DIR, CHUNK, AUTO_STOP, KEEP.
+  CELL 2  Settings you edit by hand: TAG, RUNS, DRIVE_DIR, CHUNK, AUTO_STOP, KEEP, ALLOWED_GPUS.
   CELL 3  Everything else, unattended, to the end: GPU check, clone TAG and verify its commit, `uv sync --locked`,
           then for each run: train (foreground, throttled log tail) while a background thread copies EVERY new or
           changed file of the run directory to Drive; at the end of each run sync again, sha256-verify every file
           against Drive, and only then write `DONE`. After the last run: `MANIFEST.json`, `drive.flush_and_unmount()`,
           then `google.colab.runtime.unassign()` (the VM, its disk and the billing end).
 
-WHAT LANDS ON DRIVE (DRIVE_DIR):  <run>/ (every checkpoint, summary.json, history.json, train.log, any oom.json, DONE
-and STATUS.json), `_session/` (driver log, nvidia-smi, torch probe, commit), and `MANIFEST.json` (path, bytes, sha256 of
+WHAT LANDS ON DRIVE (DRIVE_DIR):  <run>/ (every checkpoint, summary.json, history.json, train.log, any oom.json, DONE,
+STATUS.json and HARDWARE.json: the GPU models it ran on), `_session/` (driver log, nvidia-smi, torch probe, fp64 rate, commit), and `MANIFEST.json` (path, bytes, sha256 of
 every file). `runtime.unassign()` destroys the VM disk, so anything not on Drive is lost: the run directory lives on the
 VM's local disk (/content/runs) because training on the Drive FUSE mount is slow and unsafe, and is copied across.
 
@@ -35,11 +36,14 @@ cell (stop button) it syncs and verifies but does NOT unmount or unassign: you a
 EXPECTED COST. A100 is 9.59 units/h. An Eq. 10 run took about 36 min (6-7 units) and the V2-B run 44 min (about 7 units);
 the default three runs: about 2 h 15 min and 21-22 units. About 2 GB per run stays on Drive (1.9 GB measured):
 check you have the space. Copy time and bytes are measured and recorded in MANIFEST.json.
+G4 is NOT measured: an estimate is 1 to 2.5 h a run. The driver prints the float64 rate before the first run and, after the
+second L-BFGS segment of each run, that run's projected hours (units only for the A100, whose rate is known).
 
-AFTER A DISCONNECT (tab closed, runtime recycled, Drive unmounted): open a fresh A100 runtime and re-run CELLS 1-3. A run
+AFTER A DISCONNECT (tab closed, runtime recycled, Drive unmounted): open a fresh A100 or G4 runtime and re-run CELLS 1-3. A run
 with a DONE marker on Drive is skipped; a run without one is resumed from its ckpt_latest.pt on Drive (`--resume-latest`)
-with its checkpoints, history and train.log restored first. Resuming is bit-compatible with an uninterrupted run
-(A04/B06C: P5 resumes pass at the documented tolerance). If Drive already holds a full run, nothing is retrained.
+with its checkpoints, history and train.log restored first. Resuming is bit-compatible with an uninterrupted run on the
+same GPU model (A04/B06C: P5 resumes pass at the documented tolerance); across models it is not checked, so the driver logs
+it and DONE says `mixed_hardware`. If Drive already holds a full run, nothing is retrained.
 
 FETCH on the Mac: `scripts/fetch_colab_runs.sh` (docs/BOUCHET_HPC.md section 10) copies DRIVE_DIR into
 ~/deep-svm-runs/colab/<TAG>/ and checks every sha256 against MANIFEST.json. Then B05 evaluates there.
@@ -91,6 +95,9 @@ AUTO_STOP = True  # True: end the runtime after a verified sync (billing stops).
 # ["ckpt_final.pt", "ckpt_adam_end.pt", "ckpt_lbfgs_*0.pt"] is opt-in; ckpt_latest.pt, ckpt_final.pt and every
 # non-checkpoint file are always copied.
 KEEP = "all"
+# ALLOWED_GPUS: the driver trains only if the GPU's name contains one of these (case ignored). "RTX PRO 6000" is
+# Colab's G4, for when no A100 is free. Do not add L4 or T4: their float64 is too slow for this work.
+ALLOWED_GPUS = ["A100", "H100", "RTX PRO 6000"]
 
 # ===== CELL 3: unattended: set up, train every run, sync, verify, manifest, unmount, unassign =====
 import fnmatch
@@ -98,6 +105,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -116,9 +124,19 @@ RUNS_LOCAL = (
 )
 WORK = "/content/b09"
 ALWAYS_KEPT = ("ckpt_latest.pt", "ckpt_final.pt")
+# CELL 2 sets ALLOWED_GPUS; this is what applies if an older pasted CELL 2 does not.
+DEFAULT_ALLOWED_GPUS = ("A100", "H100", "RTX PRO 6000")
+UNITS_PER_HOUR = {"A100": 9.59}  # measured (B05/B06C). No other GPU's rate has been measured here.
+# float64 matmul, warm-up then 4 timed products (about 0.55 TFLOP). The process exits, so no GPU memory is held.
+FP64_PROBE = (
+    "import time,torch;n=4096;a=torch.rand(n,n,dtype=torch.float64,device='cuda');a@a;torch.cuda.synchronize();"
+    "t=time.perf_counter();[a@a for _ in range(4)];torch.cuda.synchronize();"
+    "print(8*n**3/(time.perf_counter()-t)/1e12)"
+)
 RESTORE_SKIP = (
     "DONE",
     "STATUS.json",
+    "HARDWARE.json",
 )  # Drive-only markers: never restored to the local run directory
 STATUS_BY_EXIT = {0: "done", 3: "oom", 75: "interrupted"}
 
@@ -351,6 +369,60 @@ def pick_tag_commit(ls_remote_output, tag):
     return sha
 
 
+def gpu_allowed(name, allowed):
+    """Case-insensitive substring match: "RTX PRO 6000" does not match "Quadro RTX 6000" or "RTX 6000 Ada"."""
+    return any(a.lower() in name.lower() for a in allowed)
+
+
+class Projection:
+    """Projected hours (and units, where the rate is known) of one run, said once, from the trainer's log.
+
+    Times the first whole L-BFGS segment: the gap between the first two `lbfgs iter` lines. The first line alone
+    would include whatever came before it (Adam's end, or a resume's set-up). It never stops the training.
+    """
+
+    LINE = re.compile(r"lbfgs iter (\d+)/(\d+)")
+
+    def __init__(self, gpu, start):
+        self.gpu, self.start = gpu, start
+        self.first = None
+        self.said = False
+
+    def feed(self, line, now):
+        m = self.LINE.search(line)
+        if self.said or not m:
+            return None
+        done, total = int(m[1]), int(m[2])
+        if self.first is None or done <= self.first[0]:
+            self.first = (done, now)
+            return None
+        self.said = True
+        per_iteration = (now - self.first[1]) / (done - self.first[0])
+        hours = (now - self.start + (total - done) * per_iteration) / 3600
+        rate = next((u for k, u in UNITS_PER_HOUR.items() if k in self.gpu), None)
+        units = (
+            f"about {hours * rate:.1f} units at {rate} units/h"
+            if rate
+            else "units: rate not measured for this GPU, see Colab's Resources panel"
+        )
+        return (
+            f"projection for this run in this session: about {hours:.1f} h ({units}); "
+            f"rough, from L-BFGS iterations {self.first[0]}-{done}"
+        )
+
+
+def hardware_record(drive_run, plan, gpu):
+    """Note on Drive, BEFORE training (a dead VM writes nothing afterwards), which GPU models a run has used."""
+    path = pathlib.Path(drive_run) / "HARDWARE.json"
+    rec = {"started": gpu, "gpus": []}
+    if plan == "resume":
+        rec = json.loads(path.read_text()) if path.is_file() else {"started": None, "gpus": []}
+    if gpu not in rec["gpus"]:
+        rec["gpus"].append(gpu)
+    atomic_write_json(path, rec)
+    return rec
+
+
 class Log:
     """Print with a timestamp and append to a local file that the session sync copies to Drive."""
 
@@ -386,6 +458,7 @@ class ColabHooks:
             "MPLBACKEND": "Agg",
         }
         self.uvbin = uvbin
+        self.gpu = ""
 
     def _sh(self, cmd, cwd=None, log=None, check=True):
         p = subprocess.run(
@@ -406,7 +479,13 @@ class ColabHooks:
 
     def gpu_name(self):
         p = self._sh("nvidia-smi --query-gpu=name --format=csv,noheader", check=False)
-        return p.stdout.strip()
+        self.gpu = p.stdout.strip()
+        return self.gpu
+
+    def fp64_rate(self, repo):
+        """float64 TFLOPS of a matrix product, in the training venv's Python."""
+        p = self._sh(f"uv run --frozen --no-sync python -c {shlex.quote(FP64_PROBE)}", cwd=repo)
+        return float(p.stdout.split()[-1])
 
     def setup(self, tag, log):
         """uv, clone TAG, verify HEAD is the tag's commit (resolved with ls-remote, never hardcoded), `uv sync --locked`."""
@@ -465,11 +544,14 @@ class ColabHooks:
             cmd, cwd=repo, env=self.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
         )
         last = 0.0
+        projection = Projection(self.gpu, time.time())
         assert proc.stdout is not None
         with open(out / "train.log", "a") as f:
             for line in proc.stdout:
                 f.write(line)
                 f.flush()
+                if said := projection.feed(line, time.time()):
+                    log(f"{pathlib.Path(cfg).stem}: {said}")
                 if time.time() - last >= LOG_TAIL_EVERY_S:
                     print(f"[train {pathlib.Path(cfg).stem}] {line.rstrip()[:160]}", flush=True)
                     last = time.time()
@@ -503,6 +585,13 @@ def run_one(stem, cfg, ctx):
     if plan == "resume":
         restored = restore_from_drive(drive, local)
         log(f"{stem}: resuming from Drive ckpt_latest.pt; restored {restored}")
+    gpu = ctx["gpu"]
+    hw = hardware_record(drive, plan, gpu)
+    mixed = len(hw["gpus"]) > 1
+    if mixed:
+        log(
+            f"{stem}: MIXED HARDWARE: started on {hw['started']!r}, now on {gpu!r} (all: {hw['gpus']})"
+        )
     local.mkdir(parents=True, exist_ok=True)
     syncer = Syncer(local, drive, ctx["keep"])
     bg = BackgroundSync(syncer, ctx.get("sync_interval_s", SYNC_INTERVAL_S), log).start()
@@ -528,6 +617,10 @@ def run_one(stem, cfg, ctx):
         "wall_s": round(wall, 1),
         "commit": ctx["commit"],
         "config": cfg,
+        "gpu": gpu,
+        "gpu_started": hw["started"],
+        "gpus": hw["gpus"],
+        "mixed_hardware": mixed,
         "verified": ok,
         "copy_seconds": round(syncer.copy_s, 1),
         "copy_bytes": syncer.copy_bytes,
@@ -633,6 +726,7 @@ def execute(
     hooks=None,
     local_root=RUNS_LOCAL,
     sync_interval_s=SYNC_INTERVAL_S,
+    allowed_gpus=None,
 ):
     """The whole of CELL 3. Returns what end_session decided (a string), for the tests."""
     hooks = hooks or ColabHooks()
@@ -653,9 +747,12 @@ def execute(
     try:
         gpu = hooks.gpu_name()
         log(f"GPU: {gpu}")
-        if "A100" not in gpu and "H100" not in gpu:
+        allowed = allowed_gpus or DEFAULT_ALLOWED_GPUS
+        if not gpu_allowed(gpu, allowed):
             raise RuntimeError(
-                f"NOT an A100/H100 ({gpu!r}): fp64 would be about 1/64 speed; refusing to train"
+                f"NOT an {'/'.join(allowed)} ({gpu!r}): its float64 rate is too low for this work (L4 and T4 have a "
+                "quarter or less of the G4's); refusing to train. Pick Runtime > Change runtime type > A100 GPU, "
+                "or G4 GPU if no A100 is free, then re-run cells 1-3."
             )
         repo, commit = hooks.setup(tag, log)
         outcome["commit"] = commit
@@ -664,7 +761,14 @@ def execute(
         missing = [c for c in runs if not (pathlib.Path(repo) / c).is_file()]
         if missing:
             raise RuntimeError(f"configs not in {tag}: {missing} (cut a tag that contains them)")
+        try:
+            rate = hooks.fp64_rate(repo)
+            log(f"float64 matrix-product rate on this GPU: {rate:.2f} TFLOPS")
+            (session_local / "fp64_rate.txt").write_text(f"{gpu}: {rate:.3f} TFLOPS\n")
+        except Exception as exc:  # information only: never a reason not to train
+            log(f"float64 timing failed (not fatal, training goes on): {str(exc)[-300:]}")
         ctx = {
+            "gpu": gpu,
             "hooks": hooks, "repo": repo, "chunk": chunk, "keep": keep, "drive_dir": drive_dir,
             "local_root": local_root, "log": log, "commit": commit, "results": results,
             "sync_interval_s": sync_interval_s,
@@ -697,4 +801,6 @@ def execute(
 if (
     __name__ == "__main__"
 ):  # in a notebook cell __name__ is "__main__"; the tests load this under another name
-    execute(TAG, RUNS, DRIVE_DIR, CHUNK, AUTO_STOP, KEEP)
+    execute(
+        TAG, RUNS, DRIVE_DIR, CHUNK, AUTO_STOP, KEEP, allowed_gpus=globals().get("ALLOWED_GPUS")
+    )
