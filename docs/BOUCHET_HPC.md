@@ -297,11 +297,20 @@ small JSON that a findings document cites, never a `.pt`. Checkpoints load on an
 (`map_location` is applied), so a checkpoint can also be `rsync`ed home to be scored on the laptop;
 that is an exception to "JSON only", not the default.
 
-## 10. Colab A100 (the Phase B production host; not Slurm)
+## 10. Colab A100 or G4 (the Phase B production host; not Slurm)
 
 First CUDA evidence came from here (2026-12-21, [findings](findings/colab_cuda_preflight_2026-12-21.md)). A Colab A100 is
-Linux + NVIDIA like Bouchet. **T4, L4 and G4 are not substitutes:** fp64 is about 1/64 of fp32 (the A100 is 1/1.2). H100 is not
-in Kieran's entitlement.
+Linux + NVIDIA like Bouchet. H100 is not in Kieran's entitlement. **Use an A100; if none is free, G4. Never T4 or L4**
+(a quarter or less of the G4's fp64 rate; the training driver refuses them).
+
+| GPU | fp64 | Time per run | Status |
+|---|---|---|---|
+| A100 | 1/1.2 of fp32 | about 37 to 44 min, 6 to 7 units | measured |
+| G4 (RTX PRO 6000 Blackwell) | 1/64 of fp32, about 1.9 TFLOPS | about 1 to 2.5 h, unit rate unknown | **estimate**, extrapolated; never run here |
+
+One closure is about 0.57 TFLOP and takes 0.30 s on an A100, so this work uses only about 1.9 TFLOPS of it, hence the G4
+estimate. The preflight and the P8 budget were measured on the A100 only. A run resumed on another GPU model is not checked
+for bit-compatibility: the driver logs `MIXED HARDWARE` and `DONE` records it.
 
 **Runs go through a pasted browser notebook.** The `colab` CLI (0.8.1) cannot allocate an A100 or H100 (`POST /tun/m/assign`
 times out after ~30 s with a 503; upstream issues #273, #282, #292), although CPU and T4 allocate. So open an A100 runtime in the
@@ -338,21 +347,22 @@ then `colab ssh -s b06c -- CMD`, and always `colab stop`.
 | `RUNS` | `config/baseline_b_iv.yaml` (v1.4, seed 17), `config/baseline_b_bs_s29.yaml`, `config/baseline_b_bs_s43.yaml` (V2-B seeds 29, 43) |
 | `DRIVE_DIR` | `/content/drive/MyDrive/deep-svm-runs/v1.4.0rc1/` |
 | `CHUNK`, `AUTO_STOP`, `KEEP` | `65536`, `True`, `"all"` |
+| `ALLOWED_GPUS` | `A100`, `H100`, `RTX PRO 6000` (G4) |
 
 Estimated cost: V2-B took 44 min (about 7 units), so three runs take about 2 h 15 min and 21–22 units, plus a few
 minutes of set-up. No full `integrated_variance` run has been timed; a CPU pilot of one closure found no difference from
 `black_scholes`. Allow about 6 GB of Drive space (about 2 GB per run). The order puts v1.4 first, so a session cut
 short still has it. Seeds 29 and 43 of v1.4 are not in this session ([roadmap](ROADMAP.md) section 3).
 
-1. **Open an A100 runtime** (Runtime > Change runtime type > A100 GPU) and **keep the tab open**: Colab Pro does not guarantee
+1. **Open an A100 runtime** (Runtime > Change runtime type > A100 GPU; G4 GPU if no A100 is free) and **keep the tab open**: Colab Pro does not guarantee
    background execution with the tab closed. Time, units and Drive space: see the table above.
 2. **CELL 1: the Drive mount, alone.** Paste, run, approve the pop-up. It also checks that `MyDrive` is writable.
 3. **CELL 2: settings.** `TAG` (a pinned tag with your configs), `RUNS` (committed config paths; the defaults are in the table
    above, and commented lines in CELL 2 give each older run with its tag), `DRIVE_DIR` (default
    `/content/drive/MyDrive/deep-svm-runs/<TAG>/`), `CHUNK = 65536`, `AUTO_STOP = True`, `KEEP = "all"` (a smaller checkpoint
    set is opt-in; `ckpt_latest.pt`, `ckpt_final.pt` and every non-checkpoint file are always copied).
-4. **CELL 3: run and walk away from the screen.** It checks the GPU is an A100/H100, clones `TAG` and verifies HEAD against
-   `git ls-remote` (peeled `^{}` line), `uv sync --locked`, then per run trains in `/content/runs/<config stem>/` while a thread
+4. **CELL 3: run and walk away from the screen.** It checks the GPU is in `ALLOWED_GPUS`, clones `TAG` and verifies HEAD against
+   `git ls-remote` (peeled `^{}` line), `uv sync --locked`, prints the float64 rate, then per run trains in `/content/runs/<config stem>/` while a thread
    copies each new or changed file (atomically: temp name, then rename) to `DRIVE_DIR/<stem>/`. At the end of a run it
    re-syncs and sha256-checks every file against a re-read of the Drive copy, then writes `DONE` (exit code, wall time,
    commit, per-file sha256). `STATUS.json` records any outcome; a failed or OOM run never gets `DONE`, and the queue stops there.
@@ -361,7 +371,7 @@ short still has it. Seeds 29 and 43 of v1.4 are not in this session ([roadmap](R
    first, then stops the runtime. If any verify fails after three re-copy attempts, or the unmount raises, the runtime is
    **left up** with a loud message: do not disconnect until you have the files. If you press stop on the cell, it syncs and
    verifies but leaves the runtime and the mount alone.
-6. **After a disconnect:** new A100 runtime, re-run cells 1-3. Runs with `DONE` on Drive are skipped; others resume from
+6. **After a disconnect:** new A100 or G4 runtime, re-run cells 1-3. Runs with `DONE` on Drive are skipped; others resume from
    `ckpt_latest.pt` on Drive (`--resume-latest`), with their history and `train.log` restored.
 7. **Fetch to the Mac** (outside iCloud, B05 evaluates from here):
    `scripts/fetch_colab_runs.sh "$HOME/Library/CloudStorage/GoogleDrive-<you>/My Drive/deep-svm-runs/<TAG>"` (or an unzipped
