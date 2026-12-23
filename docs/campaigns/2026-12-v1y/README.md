@@ -16,7 +16,7 @@ reviews and merges tasks into this epic ([Q-C01](QUESTIONS.md)). Kieran merges t
 | [C02](tasks/C02.md) | **Integrated-variance base** (roadmap v1.4): model option and training config | Merged after Opus review |
 | [C03](tasks/C03.md) | **Scope the problem after Heston**: reading and a recommendation, no training | Merged after Opus review. Advice waits for Kieran ([Q-C02](QUESTIONS.md)) |
 | [C04](tasks/C04.md) | **Prepare the next Colab session**: V2-B seed configs, driver settings, tag `v1.4.0rc1` | Merged and tagged (`efc0cc8`). Waits for a GPU |
-| [C06](tasks/C06.md) | **Allow Colab's G4** when no A100 is free | In progress |
+| [C06](tasks/C06.md) | **Allow Colab's G4** when no A100 is free | Merged. Not yet run on a G4 |
 | [C05](tasks/C05.md) | **Score v1.4 and V2-B's seeds** by rules fixed before training | Waits for the runs |
 
 Next, once C04 is merged and Kieran tags it: one Colab session with three runs, in this order: v1.4 seed 17, then
